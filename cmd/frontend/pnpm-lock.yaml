@@ -204,8 +204,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       '@trimjs/web-app':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^0.7.0
+        version: 0.7.0
       '@tsconfig/svelte':
         specifier: ^5.0.9
         version: 5.0.9
@@ -1134,8 +1134,8 @@ packages:
   '@tailwindcss/postcss@4.3.5':
     resolution: {integrity: sha512-FAV37Tlx9wBiT/hkfgVD0Q6CWsP2oUX3lf28nrfjW8+ksILjnpuFulUqWDfNR4/ZiEHHDRBX8DUTzD1Rys687A==}
 
-  '@trimjs/web-app@0.6.1':
-    resolution: {integrity: sha512-zc27xGqvHRhZ08c32M2JaB2kTJyyO9hppjxG2m/uvbN88JsbemSX15AwgOmDPdBbh+jDXaUrBT+MTMcd6wahWQ==}
+  '@trimjs/web-app@0.7.0':
+    resolution: {integrity: sha512-Kdn6g3tQU7oZK1Q6lUWcWuc5rMaRjCb+dkzyfXmhfx0GixheONt30+H+/H1XM6KN/eyZ2U1kJo+HI9CVdhoRSA==}
 
   '@tsconfig/svelte@5.0.9':
     resolution: {integrity: sha512-gbtbqsEFq9gFzGmgJMIB3+leXVmkUttoFjzeHsbqN6qFKst40fvxnN9+3Ajdl8VlIGwPevs9LNJ8YUhQgchqaw==}
@@ -2485,7 +2485,7 @@ snapshots:
       postcss: 8.5.33
       tailwindcss: 4.3.5
 
-  '@trimjs/web-app@0.6.1': {}
+  '@trimjs/web-app@0.7.0': {}
 
   '@tsconfig/svelte@5.0.9': {}
 
