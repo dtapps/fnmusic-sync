@@ -6,7 +6,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@trimjs/web-app": "^0.7.0",
     "@tsconfig/svelte": "^5.0.9",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.1",
     "clsx": "^2.1.1",
     "knip": "^6.48.0",
