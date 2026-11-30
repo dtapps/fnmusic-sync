@@ -281,6 +281,43 @@ goreleaser-release: goreleaser-install
 	$(GORELEASER_ENV) $(GORELEASER) release --clean --skip=validate --parallelism $(GORELEASER_PARALLELISM)
 	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh
 
+# 按平台派生 GoReleaser 配置；只筛选 builds 原有的 goos/goarch。
+GORELEASER_PLATFORM_SKIP ?= validate
+
+define goreleaser-platform-release
+	@echo "[构建] GoReleaser $(1)"
+	@set -eu; \
+	tmp_config=$$(mktemp .goreleaser-$(1).XXXXXX); \
+	trap 'rm -f "$$tmp_config"' 0; \
+	trap 'exit 1' 1 2 15; \
+	sh scripts/ci/goreleaser-config.sh "$(1)" "$$tmp_config"; \
+	$(GORELEASER_ENV) $(GORELEASER) release --config "$$tmp_config" --clean --skip=$(GORELEASER_PLATFORM_SKIP) --parallelism $(GORELEASER_PARALLELISM)
+endef
+
+# Linux 双架构发布：从原配置筛选 Linux amd64/arm64，并生成双架构 deb/fpk。
+.PHONY: goreleaser-linux-release
+goreleaser-linux-release: goreleaser-install
+	$(call goreleaser-platform-release,linux)
+	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh
+
+# 非 Linux 发布：从原配置筛选 Darwin/Windows，跳过仅适用于 Linux 的 deb/fpk。
+.PHONY: goreleaser-non-linux-release
+goreleaser-non-linux-release: GORELEASER_PLATFORM_SKIP = validate,nfpm
+goreleaser-non-linux-release: goreleaser-install
+	$(call goreleaser-platform-release,non-linux)
+
+# Linux ARM64 发布：从原配置筛选 Linux arm64，并生成 arm64 fpk。
+.PHONY: goreleaser-linux-arm64-release
+goreleaser-linux-arm64-release: goreleaser-install
+	$(call goreleaser-platform-release,linux-arm64)
+	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh arm64
+
+# Linux AMD64 发布：从原配置筛选 Linux amd64，并生成 amd64 fpk。
+.PHONY: goreleaser-linux-amd64-release
+goreleaser-linux-amd64-release: goreleaser-install
+	$(call goreleaser-platform-release,linux-amd64)
+	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh amd64
+
 #####################
 ## 格式化 相关
 #####################
@@ -551,8 +588,18 @@ fetch-scripts:
 	@echo "[Scripts] 同步 CI 模板脚本..."
 	sh scripts/ci/fetch-scripts.sh
 
-# 更新 fetch-scripts.sh 自身（npm 包 @latest）
+# 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
 .PHONY: update-fetch-scripts
 update-fetch-scripts:
-	curl -fsSL https://cdn.jsdelivr.net/npm/@dtapp/ci-templates@latest/scripts/ci/fetch-scripts.sh -o scripts/ci/fetch-scripts.sh
-
+	@platform=default; \
+	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
+		platform=github; \
+	elif [ "$${CNB:-}" = "true" ]; then \
+		platform=cnb; \
+	fi; \
+	case "$$platform" in \
+		github) url='https://raw.githubusercontent.com/dtapps/ci-templates/main/scripts/ci/fetch-scripts.sh' ;; \
+		*) url='https://cnb.cool/dtapp/ci-templates/-/git/raw/main/scripts/ci/fetch-scripts.sh' ;; \
+	esac; \
+	echo "[Scripts] 更新 fetch-scripts.sh 自身 (platform=$$platform, url=$$url)"; \
+	curl -fsSL "$$url" -o scripts/ci/fetch-scripts.sh

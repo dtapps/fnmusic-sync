@@ -1,17 +1,30 @@
 #!/bin/sh
 # 用 GoReleaser 产出的 fpk 变体二进制打包 fnOS fpk。
-# 由 make goreleaser-snapshot / goreleaser-release 在 goreleaser 结束后调用。
+# 由 Makefile 的 GoReleaser 打包目标在 goreleaser 结束后调用；默认双架构，可传 amd64/arm64。
 # 需要 fnpack；没有时可用 GORELEASER_SKIP_FPK=1 显式跳过。
 set -eu
 
 DIST_DIR="${DIST_DIR:-dist}"
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$ROOT_DIR"
 
 if [ "${GORELEASER_SKIP_FPK:-}" = "1" ]; then
   echo "[fpk] GORELEASER_SKIP_FPK=1，跳过 fpk 打包"
   exit 0
 fi
+
+if [ "$#" -eq 0 ]; then
+  set -- amd64 arm64
+fi
+for arch in "$@"; do
+  case "$arch" in
+    amd64 | arm64) ;;
+    *)
+      echo "❌ 不支持的 FPK 架构：${arch}（可选 amd64/arm64）" >&2
+      exit 2
+      ;;
+  esac
+done
 
 if ! command -v fnpack >/dev/null 2>&1; then
   echo "❌ 未找到 fnpack，无法生成 fpk；安装 fnpack 或设置 GORELEASER_SKIP_FPK=1" >&2
@@ -71,7 +84,7 @@ sed -e "s|__VERSION__|$version_escaped|g" -e "s|__CHANGELOG__|$changelog_escaped
   "$manifest_backup" >fpkg/manifest.tmp
 mv fpkg/manifest.tmp fpkg/manifest
 
-for arch in amd64 arm64; do
+for arch in "$@"; do
   archive="$DIST_DIR/fnmusic-sync-fpk-linux-$arch.tar.gz"
   if [ ! -f "$archive" ]; then
     echo "❌ 缺少 $archive（goreleaser 构建未产出？）" >&2
@@ -108,7 +121,7 @@ hash_file() {
   fi
 }
 
-for arch in amd64 arm64; do
+for arch in "$@"; do
   (cd "$DIST_DIR" && hash_file "fnmusic-sync-$arch.fpk") >>"$sums"
 done
 # 与 GoReleaser 的 checksum 一样按文件名排序，保证输出稳定

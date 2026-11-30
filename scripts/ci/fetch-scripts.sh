@@ -110,6 +110,7 @@ manifest() {
 scripts/ci/delete-release.sh
 scripts/ci/describe-artifact.sh
 scripts/ci/render-ci-notice.sh
+scripts/ci/goreleaser-config.sh
 EOF
 }
 

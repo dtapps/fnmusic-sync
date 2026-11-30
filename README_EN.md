@@ -380,12 +380,18 @@ tail -f /var/log/fnmusic-sync/fnmusic-sync.log
 ## Build & release
 
 ```bash
-make goreleaser-check      # validate .goreleaser.yaml
-make goreleaser-snapshot   # snapshot build into dist/ (no tag needed)
-make goreleaser-release    # build into dist/ (CI passes GORELEASER_CURRENT_TAG=<tag>)
+make goreleaser-check              # validate .goreleaser.yaml
+make goreleaser-snapshot           # snapshot build into dist/ (no tag needed)
+make goreleaser-release            # build into dist/ (CI passes GORELEASER_CURRENT_TAG=<tag>)
+make goreleaser-linux-release      # filter declared Linux amd64/arm64 targets
+make goreleaser-non-linux-release  # filter declared Darwin/Windows amd64/arm64 targets, no deb/fpk outputs
+make goreleaser-linux-arm64-release  # filter declared Linux arm64 targets
+make goreleaser-linux-amd64-release  # filter declared Linux amd64 targets
 ```
 
 Builds and packaging are handled entirely by GoReleaser (`dist/`): tar.gz, deb and fpk for both architectures. Release assets on CNB and GitHub include tar.gz/deb/fpk and `SHA256SUMS` (excluding the intermediate fpk tar.gz). The version comes from the tag and is injected into `internal/buildinfo` via `-ldflags -X`, so `fnmusic-sync version` shows the real version; a local `go build` without ldflags shows `dev`.
+
+The four platform targets only filter explicitly declared `goos/goarch` values in `.goreleaser.yaml`. If any build omits either field or has no matching platform, the command fails instead of adding platforms automatically.
 
 CI (the release workflows on CNB and GitHub share `scripts/ci/render-release-body.sh`) builds and publishes a Release on schedule or manual dispatch; the Release body contains a release info table, download table, `SHA256SUMS` verification notes and changelog grouped by channel. CNB builds nightly daily at 00:00 Beijing time (UTC+8), while GitHub builds nightly daily at 00:00 UTC. **Pre-release status is determined solely by the version suffix** (`v1.2.3-rc.1` / `-beta.1` / `-alpha.1` / `-nightly.20260101`); the pipeline takes only a version number, with no pre-release switch.
 

@@ -383,12 +383,18 @@ tail -f /var/log/fnmusic-sync/fnmusic-sync.log
 ## 构建与发布
 
 ```bash
-make goreleaser-check      # 校验 .goreleaser.yaml
-make goreleaser-snapshot   # 快照构建到 dist/（无需 tag）
-make goreleaser-release    # 发布构建到 dist/（CI 传 GORELEASER_CURRENT_TAG=<tag>）
+make goreleaser-check              # 校验 .goreleaser.yaml
+make goreleaser-snapshot           # 快照构建到 dist/（无需 tag）
+make goreleaser-release            # 发布构建到 dist/（CI 传 GORELEASER_CURRENT_TAG=<tag>）
+make goreleaser-linux-release      # 从原配置筛选 Linux amd64/arm64
+make goreleaser-non-linux-release  # 从原配置筛选 Darwin/Windows amd64/arm64，无 deb/fpk 成品
+make goreleaser-linux-arm64-release  # 从原配置筛选 Linux arm64
+make goreleaser-linux-amd64-release  # 从原配置筛选 Linux amd64
 ```
 
 构建与打包全部由 GoReleaser（`dist/`）完成：tar.gz、deb、fpk 各两架构。CNB / GitHub 两个平台的 Release 会上传 tar.gz/deb/fpk 与 `SHA256SUMS`（fpk 的中间 tar.gz 除外）。版本号由 tag 决定，通过 `-ldflags -X` 注入到 `internal/buildinfo` 包，所以 `fnmusic-sync version` 能显示真实版本；本地 `go build` 不带 ldflags 时显示为 `dev`。
+
+四个平台目标只筛选 `.goreleaser.yaml` 中显式声明的 `goos/goarch`；任一 build 缺少字段或没有匹配平台时会报错，不会自动补充平台。
 
 CI（CNB / GitHub 两个平台的 release 流水线共用 `scripts/ci/render-release-body.sh`）按定时或手动触发构建并发布 Release，正文含发布信息表、下载表、`SHA256SUMS` 校验说明与按渠道对比的更新内容。CNB 每天北京时间 0 点、GitHub 每天 UTC 0 点构建 nightly。**预发布只由版本号后缀决定**（`v1.2.3-rc.1` / `-beta.1` / `-alpha.1` / `-nightly.20260101`），流水线只有一个版本号入参，没有预发布开关。
 
