@@ -10,6 +10,7 @@ include:
   - .cnb/workflows/pull-coverage.yml
   - .cnb/workflows/push-coverage.yml
   - .cnb/workflows/push.yml
+  - .cnb/workflows/release-cleanup.yml
   - .cnb/workflows/release.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/cnb-sechook.yml
   - https://cnb.cool/dtapp/ci-templates/-/blob/main/code-review.yml

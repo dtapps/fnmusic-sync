@@ -1,0 +1,18 @@
+# protect 保住正式版、latest/stable 与 rc/beta/alpha，避免 by_count 误删非 nightly 版本；
+# dry_run 必须显式为 false，否则插件默认只列出待删除版本。
+.release_cleanup: &release_cleanup
+  name: 旧 nightly 清理
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 清理旧 nightly（只保留最近 3 个）
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      settings:
+        mode: by_count
+        keep: 3
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
+        delete_git_tag: true
+        dry_run: false
+main:
+  'crontab: 0 2 * * *':
+    - *release_cleanup

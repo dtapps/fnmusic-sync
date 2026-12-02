@@ -187,18 +187,6 @@
     - name: 输出 Release 附件
       script: echo $FILES
 
-    # protect 保住正式版、latest/stable 与 rc/beta/alpha，避免 by_count 误删非 nightly 版本；
-    # dry_run 必须显式为 false，否则插件默认只列出待删除版本。
-    - name: 清理旧 nightly（只保留最近 3 个）
-      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
-      allowFailure: true
-      settings:
-        mode: by_count
-        keep: 3
-        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
-        delete_git_tag: true
-        dry_run: false
-
     # 发布成功后开一条「发版公告」Issue。
     #
     # CNB / GitHub 独立发布：CNB 在 Issue 发公告，GitHub 在 Discussions 发公告，
