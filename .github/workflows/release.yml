@@ -72,11 +72,10 @@ jobs:
       - name: 解析版本号
         id: version
         uses: dtapps/release-version-action@v1.0.2
-        env:
-          TZ: UTC
         with:
           mode: parse
           version: ${{ inputs.version || 'nightly' }}
+          default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly；版本号非空时原样解析，不受该开关影响
           fetch_tags: false
           nightly_fallback: error
 
