@@ -6,6 +6,9 @@ updates:
     directory: '/'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'go'
@@ -15,6 +18,9 @@ updates:
     directory: '/cmd/frontend'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'frontend'
@@ -24,6 +30,9 @@ updates:
     directory: '/'
     schedule:
       interval: 'daily'
+    cooldown:
+      # 不启用冷却时间
+      default-days: 0
     labels:
       - 'dependencies'
       - 'github-actions'
