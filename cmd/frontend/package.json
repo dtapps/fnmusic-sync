@@ -2,7 +2,7 @@
   "description": "飞牛音乐 Scrobble 代理 Web UI 前端",
   "devDependencies": {
     "@codecov/vite-plugin": "^2.0.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/postcss": "^4.3.5",
     "@trimjs/web-app": "^0.7.0",
     "@tsconfig/svelte": "^5.0.9",
