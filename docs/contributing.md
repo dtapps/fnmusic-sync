@@ -2,7 +2,7 @@
 
 提交信息怎么写、PR 怎么过、三套 CI 各跑什么、加一个配置键或 API 要动哪几处、发版怎么走。
 
-> 相关：[development.md](development.md)（环境、Make 目标、测试）、[deployment.md](deployment.md)（安装与升级）、[codecov.md](codecov.md)、[coveralls.md](coveralls.md)、[coverage-go.md](coverage-go.md)、[coverage-node.md](coverage-node.md)、[ci-image.md](ci-image.md)。
+> 相关：[development.md](development.md)（环境、Make 目标、测试）、[deployment.md](deployment.md)（安装与升级）、[codecov.md](codecov.md)、[coveralls.md](coveralls.md)、[coverage-go.md](coverage-go.md)、[coverage-node.md](coverage-node.md)。
 
 ## 提交规范
 
@@ -93,18 +93,18 @@ CNB、GitHub Actions 两套 CI 负责构建与门禁，职责不同，不能互�
 | GitHub    | `.github/workflows/codecov.yml`                                                     | push / PR                                                      | 覆盖率 + Bundle Analysis + 测试结果上报 Codecov                                                                                                             |
 | GitHub    | `.github/workflows/coveralls.yml`                                                   | push / PR                                                      | 覆盖率上报 Coveralls（独立 job，刻意与 Codecov 解耦）                                                                                                       |
 | GitHub    | `.github/workflows/release.yml`                                                     | `workflow_dispatch` + `schedule`（每天 UTC 0 点）              | 输入版本号 → 打包 → 发 GitHub Release（nightly 自动推导版本号）                                                                                             |
-| 共享镜像  | `dtapps/golang/fnpack`（CNB / GHCR 两处）                                           | 由镜像项目自己构建推送                                         | 所有平台的 CI 环境来源；本仓库不再有 Dockerfile，见 [ci-image.md](ci-image.md)                                                                              |
+| 共享镜像  | `dtapps/golang/fnpack`（CNB / GHCR 两处）                                           | 由镜像项目自己构建推送                                         | 所有平台的 CI 环境来源                                                                                                                                      |
 
 ### 失败怎么定位
 
-| 现象                                    | 看哪里                                                                                                                   |
-|-----------------------------------------|--------------------------------------------------------------------------------------------------------------------------|
-| CNB push 在「格式化」或「检查」阶段失败 | 该 step 的日志末尾；`make format` 会就地改文件，失败常常是「格式化后仍有 lint 错」                                       |
-| GitHub 的 `check` job 拉不到镜像        | `container.image` 是 `ghcr.io/dtapps/golang/fnpack:latest`；拉不到就查该镜像是否还在、是否私有未授权（本仓库不构建镜像） |
-| lint 只在 CI 报、本地不报               | 本地 `golangci-lint` 版本比镜像新或旧；镜像固定 `GOLANGCI_LINT_VERSION=v2.15.0`                                          |
-| 覆盖率 job 报 `no coverage data`        | Go 侧 `breakIfNoCoverage: false`（只缺失不阻断），Node 侧是 `true`（直接失败），优先查前端用例是否全挂                   |
-| 覆盖率徽章数字变了但测试没动            | CNB 的 `testing:coverage` 是硬门禁，Codecov/Coveralls 只是可视化；两边口径不同属正常                                     |
-| 发布产物没有 `.tar.gz`                  | 两个平台都应上传 `fnmusic-sync-linux-{amd64,arm64}.tar.gz`；缺失先看 GoReleaser archives 与各平台附件清单                |
+| 现象                                    | 看哪里                                                                                                    |
+|-----------------------------------------|-----------------------------------------------------------------------------------------------------------|
+| CNB push 在「格式化」或「检查」阶段失败 | 该 step 的日志末尾；`make format` 会就地改文件，失败常常是「格式化后仍有 lint 错」                        |
+| GitHub 的 `check` job 拉不到镜像        | `container.image` 是 `ghcr.io/dtapps/golang/fnpack:latest`；拉不到就查该镜像是否还在、是否私有未授权      |
+| lint 只在 CI 报、本地不报               | 本地 `golangci-lint` 版本比镜像新或旧；镜像固定 `GOLANGCI_LINT_VERSION=v2.15.0`                           |
+| 覆盖率 job 报 `no coverage data`        | Go 侧 `breakIfNoCoverage: false`（只缺失不阻断），Node 侧是 `true`（直接失败），优先查前端用例是否全挂    |
+| 覆盖率徽章数字变了但测试没动            | CNB 的 `testing:coverage` 是硬门禁，Codecov/Coveralls 只是可视化；两边口径不同属正常                      |
+| 发布产物没有 `.tar.gz`                  | 两个平台都应上传 `fnmusic-sync-linux-{amd64,arm64}.tar.gz`；缺失先看 GoReleaser archives 与各平台附件清单 |
 
 ### 覆盖率为什么分 Go / Node 两个 key
 
@@ -123,7 +123,7 @@ CNB 侧用 `testing:coverage` 的 `key: go` / `key: node` 分别写入 meta map�
 | Shell          | `shfmt -i 2 -ci -bn -s -ln bash`                  | `make format-shell`                                        | **只覆盖 `fpkg/cmd/*`**，`scripts/*.sh` 不在范围内     |
 | SQL            | `sql-formatter --fix -l sql`                      | `make format-sql`                                          | 只覆盖 `internal/{db,datadb}/*.sql`                    |
 | JSON           | `gojq .`                                          | `make format-json`                                         | 只覆盖 `fpkg` 下几个 JSON                              |
-| Dockerfile     | `dockerfmt`                                       | `make format-docker`                                       | `.cnb`、`.github`（当前仓库无 Dockerfile）             |
+| Dockerfile     | `dockerfmt`                                       | `make format-docker`                                       | `.cnb`、`.github`                                      |
 
 提交前的正确顺序（顺序错了会来回打脸）：
 
@@ -219,6 +219,7 @@ GitHub 使用 `dtapps/release-version-action@main`；CNB 使用 `scripts/ci/reso
 - `nightly` 的基准是仓库里最大的 `vX.Y.Z` tag，补丁号 +1 是因为 nightly 要走「下一个正式版」的版本号，否则 nightly 会抢走正式版的 tag 名。推导要完整 tag 历史，所以各平台都要 `fetch-depth: 0`；GitHub 校验时再由 Action `fetch --tags` 兜底。GitHub 设置 `nightly_fallback: error`，没有正式版 Tag 时直接失败，不会回退到预发布或 `0.0.0`。
 - nightly 是预发布（`prerelease=true`），稳定用户不会被推上 nightly。
 - 保留策略：nightly 只保留**最近 3 个** Release，多余的连同 git tag 一起删；CNB 使用 `release-cleaner` 插件（`by_count` + `protect`），GitHub 使用 `scripts/ci/delete-release.sh`。
+- fpk 的 manifest 版本另有一套转换：fnpack 1.3.4 只接受 `x.y.z[-整数]`，`package-fpk.sh` 会把 `-rc.N` → `-(300000+N)`、`-beta.N` → `-(200000+N)`、`-alpha.N` → `-(100000+N)`、`-nightly.YYYYMMDD` → `-(MMDD)`，正式版不变。Release / tag / 二进制版本不受影响。
 
 ### GitHub 发版后的通知
 
@@ -258,6 +259,54 @@ CNB 与 GitHub 独立构建、独立发布，不再通过 API 或 Webhook 互相
 版本号来源：CI 把版本号同时传给 `VERSION` 与 `GORELEASER_CURRENT_TAG`（tag 尚未创建也能构建），goreleaser 通过 `-ldflags -X` 注入 `internal/buildinfo`；`PKG_VERSION` 去 `v` 给 deb/fpk 元数据用。所以 `fnmusic-sync version` 显示的就是真版本；本地裸 `go build` 则显示 `dev`。
 
 `dist/SHA256SUMS` 由 GoReleaser 生成 tar.gz/deb 部分，`scripts/goreleaser/package-fpk.sh` 在打完 fpk 后追加 fpk，随 Release 上传（覆盖 tar.gz/deb/fpk）；`scripts/install.sh` 目前不校验下载物的哈希。
+
+### fpk 签名与开发者中心上架
+
+Release 里的 `.fpk` 默认面向手动安装；**提交开发者中心上架必须用开发者证书签名**。`scripts/goreleaser/package-fpk.sh` 已支持签名构建：
+
+- 注入 `FNPACK_DEVELOPER_KEY`（私钥 PEM 内容）与 `FNPACK_DEVELOPER_CRT`（签发证书 PEM 内容）后，打包自动执行 `fnpack build --key ... --cert ...`，并校验包内含 `META-INF/developer.crt`。
+- 本地可用 `FNPACK_DEVELOPER_KEY_FILE` / `FNPACK_DEVELOPER_CRT_FILE` 指向文件，避免把私钥粘贴进 shell 历史。
+- `FNPACK_REQUIRE_SIGN=1` 表示「没有签名材料就失败」，建议只在明确要出上架包的流水线开启。
+- 未配置签名材料时仍按旧行为打未签名包，日志会告警；这种包**不能**提交开发者中心。
+
+这两个 Secret 的值来源固定，不是从 fnNAS 下载：
+
+- `FNPACK_DEVELOPER_KEY` = 本地生成的 `developer.key` **全文 PEM**（含 `-----BEGIN ... PRIVATE KEY-----` 与结尾行）。
+- `FNPACK_DEVELOPER_CRT` = 开发者中心签发后下载的 `developer.crt` **全文 PEM**（含 `-----BEGIN CERTIFICATE-----` 与结尾行）。
+- `developer.csr` 只用于向开发者中心申请证书，**不能**填到 `FNPACK_DEVELOPER_CRT`。
+- `fnpack cert import` 只是把文件导入本机配置，不会生成 Secret；CI 仍然需要原始 `key`/`crt` 内容。
+
+如果之前导入过证书但找不到文件，先跑 `fnpack cert status` 看本地证书位置；私钥丢失无法找回，只能在开发者中心注销旧证书后重新生成私钥和 CSR。
+
+准备签名材料（在独立目录做，不要放进仓库）：
+
+```bash
+mkdir -p ~/fnpack-signing && cd ~/fnpack-signing
+openssl req -new -newkey rsa:2048 -nodes -keyout developer.key -out developer.csr -subj "/CN=fnOS Development/O=fnOS/OU=P1"
+chmod 600 developer.key
+# 上传 developer.csr 到开发者中心，签发后下载 developer.crt 到当前目录
+fnpack cert --help && fnpack build --help   # 确认是 1.3.4+，支持签名参数
+# macOS：把全文复制到剪贴板，再粘贴到 GitHub Secret / CNB 密钥仓库
+pbcopy < developer.key
+pbcopy < developer.crt
+```
+
+一个开发者同时最多持有一张有效证书；重新签发时要换**新目录 + 新私钥 + 新 CSR**，不要把旧私钥或旧 CSR 再传一次。
+
+CI 配置：
+
+- GitHub：在仓库 Secrets 添加 `FNPACK_DEVELOPER_KEY`、`FNPACK_DEVELOPER_CRT`；需要强制签名时添加 Repository variable `FNPACK_REQUIRE_SIGN=1`。工作流已把它们传给打包脚本。
+- CNB：在 `dtapp/envs` 的 `fnmusic-sync.yml` 密钥仓库里加同样键；`.cnb/workflows/release.yml` 已导入该文件，无需改流水线。
+
+本地签名打包示例：
+
+```bash
+FNPACK_DEVELOPER_KEY_FILE=/path/to/developer.key \
+FNPACK_DEVELOPER_CRT_FILE=/path/to/developer.crt \
+make goreleaser-release
+```
+
+私钥不要上传、不要进 git、不要放进 `.fpk`；证书上传/注销与重新签发的规则以[飞牛应用签名文档](https://developer.fnnas.com/docs/quick-started/app-signing)为准。
 
 安装、升级、回滚的用户视角操作见 [deployment.md](deployment.md)。
 

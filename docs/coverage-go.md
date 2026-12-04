@@ -73,7 +73,7 @@ coverage.xml
 
 ### 第 4 步：流水线配置（push 与 pull_request 各用独立并行流水线，不并入既有 CI）
 
-CNB 语义：事件键（如 `'**'`）下的值是 **Pipeline 数组，同事件多个数组条目 = 多条流水线并行执行**（并入同一个 pipeline 的 stages 会变串行，不要这样做）。镜像统一用 `docker.cnb.cool/dtapp/golang/fnpack`（本仓库已无 Dockerfile，见 [ci-image.md](ci-image.md)），挂 Go 构建缓存与模块缓存卷。
+CNB 语义：事件键（如 `'**'`）下的值是 **Pipeline 数组，同事件多个数组条目 = 多条流水线并行执行**（并入同一个 pipeline 的 stages 会变串行，不要这样做）。镜像统一用 `docker.cnb.cool/dtapp/golang/fnpack`，挂 Go 构建缓存与模块缓存卷。
 
 ```yaml
 "**":
@@ -83,7 +83,7 @@ CNB 语义：事件键（如 `'**'`）下的值是 **Pipeline 数组，同事件
     - runner:
         tags: cnb:arch:amd64
       docker:
-        image: docker.cnb.cool/dtapp/golang/fnpack # 统一预置镜像（本仓库无 Dockerfile）
+        image: docker.cnb.cool/dtapp/golang/fnpack # 统一预置镜像
         volumes:
           - /root/.cache/go-build:copy-on-write # Go 构建缓存
           - /go/pkg/mod:copy-on-write # Go 模块缓存

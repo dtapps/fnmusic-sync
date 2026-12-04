@@ -35,6 +35,13 @@
 # 配置文件
 /configs/config.yaml
 
+# fnOS 应用签名材料
+/developer.key
+/developer.crt
+/developer.csr
+*.pem
+/signing/
+
 # 统计文件
 /configs/state.yaml
 

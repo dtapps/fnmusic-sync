@@ -215,7 +215,7 @@ console.debug = () => {};
 
 CI 统一调用 Makefile 目标 `make cover-node`（产出 `cmd/frontend/coverage/lcov.info`）与 `make junit-node`（产出 `cmd/frontend/coverage/junit.xml`），与 Go 侧共用同一份「清单配置」，口径不会漂移；本地复现也用 `make cover-node`（别直接跑 `vitest run --coverage`，那样会退回配置文件里的默认清单，与 CI 口径不一致）。 Makefile 里的清单通过 `VITEST_TEST_INCLUDE` / `VITEST_COVER_INCLUDE` / `VITEST_COVER_EXCLUDE` 注入给 vitest，新增目录只改 Makefile 一处。
 
-CNB 语义：事件键下的值是 Pipeline 数组，同事件多个条目 = 多流水线并行；并入同一 pipeline 的 stages 会串行，不要这样做。统一镜像 `docker.cnb.cool/dtapp/golang/fnpack` 已预装 Node + pnpm（本仓库已无 Dockerfile，见 [ci-image.md](ci-image.md)），挂 pnpm store 缓存卷加速依赖安装。
+CNB 语义：事件键下的值是 Pipeline 数组，同事件多个条目 = 多流水线并行；并入同一 pipeline 的 stages 会串行，不要这样做。统一镜像 `docker.cnb.cool/dtapp/golang/fnpack` 已预装 Node + pnpm，挂 pnpm store 缓存卷加速依赖安装。
 
 ```yaml
 "**":

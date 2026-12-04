@@ -60,6 +60,8 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/github.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/fnmusic-sync.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
+  # fpk 签名材料由 fnmusic-sync.yml（密钥仓库）注入：FNPACK_DEVELOPER_KEY /
+  # FNPACK_DEVELOPER_CRT，以及可选的 FNPACK_REQUIRE_SIGN=1；未配置时打未签名包。
   # 公告评论的开关/内容：
   # - NPC_ENABLED：从 envs/npc.yml 导入的全局总开关，false 时所有 NPC 触发点都不工作；
   # - ANNOUNCEMENT_COMMENT_TEXT：评论正文，@ 本仓库自定义 NPC「发版日志助手」
@@ -132,9 +134,9 @@
 
     # 生成 Release 选项文件，供 git:release 的 optionsFrom 读取。
     #
-    # 为什么用 JSON 而不是 YAML 插值：preRelease 的类型是严格的 Boolean
-    # （对比 latest 明确允许 "true"|"false" 字符串），而变量替换产出的是字符串
-    # "false"，字符串在布尔位置上容易被当成真值，导致正式版也被勾成预发布。
+    # 为什么用 JSON 而不是 YAML 插值：preRelease / overlying 的类型是严格的 Boolean，
+    # 而变量替换产出的是字符串 "false"，字符串在布尔位置上容易被当成真值，
+    # 导致正式版也被勾成预发布。latest 虽然同时接受布尔与字符串，这里也统一写布尔，
     # 走 optionsFrom 读到的是 JSON 里真正的布尔值，没有这个歧义。
     # descriptionFromFile 同理：正文里有反引号、管道符和换行，塞进插值里容易被转义毁掉。
     - name: 生成 Release 选项文件
@@ -145,28 +147,42 @@
         : "${INTERIOR_VERSION:?INTERIOR_VERSION 为空——第一步没跑成功}"
         : "${PRE_RELEASE:?PRE_RELEASE 为空——第一步没跑成功}"
 
+        # release-version 插件的 prerelease 输出只会是 true / false；
+        # 出现别的值说明上游解析被改坏了，宁可现在失败，也不要发布出一个标记错的 Release。
+        case "${PRE_RELEASE}" in
+          true | false) ;;
+          *) echo "❌ PRE_RELEASE 非法：${PRE_RELEASE}（期望 true / false）" >&2; exit 1 ;;
+        esac
+
         # 标题统一带项目名前缀（与 GitHub 的 release.yml 同口径，改名字要一起改）。
         # 用驼峰产品名而不是仓库 slug：Release 列表里「FnMusicSync v0.1.32」比
         # 「fnmusic-sync v0.1.32」更像一次发布，也更容易被用户认成产品名。
         project_name="FnMusicSync"
 
+        # 预发布标记与「最新版本」是同一件事的两面，都由版本号的后缀决定：
+        # 带 -rc / -beta / -alpha / -nightly 后缀 → 预发布、不抢 latest；
+        # 无后缀的正式版 → 非预发布、设为 latest。
         if [ "${PRE_RELEASE}" = "true" ]; then
           release_title="${project_name} ${INTERIOR_VERSION} (预发布)"
           prerelease_json=true
+          latest_json=false
         else
           release_title="${project_name} ${INTERIOR_VERSION}"
           prerelease_json=false
+          latest_json=true
         fi
 
-        printf '{\n  "tag": "%s",\n  "title": "%s",\n  "descriptionFromFile": "release_body.md",\n  "preRelease": %s\n}\n' \
-          "${INTERIOR_VERSION}" "${release_title}" "${prerelease_json}" > ./.cnb-release-options.json
+        # overlying=false：非叠加模式，Release 已存在时先删后建，保证重跑是覆盖而不是叠加状态。
+        printf '{\n  "overlying": false,\n  "tag": "%s",\n  "title": "%s",\n  "descriptionFromFile": "release_body.md",\n  "preRelease": %s,\n  "latest": %s\n}\n' \
+          "${INTERIOR_VERSION}" "${release_title}" "${prerelease_json}" "${latest_json}" > ./.cnb-release-options.json
         cat ./.cnb-release-options.json
 
     # https://docs.cnb.cool/zh/build/internal-steps.html#git-release
     - name: 发布 Release
       type: git:release
-      # tag / title / preRelease / description 全部来自上一步写出的 JSON。
-      # 版本号带 -rc / -beta / -alpha / -nightly 后缀才勾选「预发布」，正式版不勾，不接受人工输入。
+      # overlying / tag / title / preRelease / latest / description 全部来自上一步写出的 JSON。
+      # overlying=false（先删后建）；版本号无后缀才设为 latest 且取消预发布，
+      # 带 -rc / -beta / -alpha / -nightly 后缀则只标预发布、不抢 latest，不接受人工输入。
       # tag 落在当前工作区的 HEAD 上，与本次构建的源码、产物保持一致。
       optionsFrom: ./.cnb-release-options.json
 

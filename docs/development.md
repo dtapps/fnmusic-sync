@@ -2,32 +2,31 @@
 
 从一台干净的机器搭出可编译、可测试、可打包的开发环境：工具从哪来、每个 Make 目标做什么、前端与数据层怎么改、哪些东西只能在真机验证。
 
-> 相关：[README](../README.md)（快速上手）、[deployment.md](deployment.md)（安装与运维）、[contributing.md](contributing.md)（提交与 CI 门禁）、[database.md](database.md)（表结构与 sqlc）、[architecture.md](architecture.md)（模块划分）、[ci-image.md](ci-image.md)（CI 镜像里的工具链）。
+> 相关：[README](../README.md)（快速上手）、[deployment.md](deployment.md)（安装与运维）、[contributing.md](contributing.md)（提交与 CI 门禁）、[database.md](database.md)（表结构与 sqlc）、[architecture.md](architecture.md)（模块划分）。
 
 ## 环境要求
 
-版本号不是拍脑袋写的，全部来自两处仓库内的硬证据 `go.mod`、`cmd/frontend/package.json`，加上 CI 统一镜像 `dtapps/golang/fnpack` 的 `ARG`（该 Dockerfile 不在本仓库，见 [ci-image.md](ci-image.md)）。
+版本只列仓库内能自检的来源：`go.mod`、前端的 `.nvmrc` / `package.json`、生成代码头部与 `Makefile`。
 
-| 组件       | 仓库内要求的版本               | 依据                                                                                 |
-|------------|--------------------------------|--------------------------------------------------------------------------------------|
-| Go         | 1.27.3                         | `go.mod` 的 `go 1.27.3`；CI 基础镜像 `golang:1.27.3-trixie`                          |
-| Node       | 26.12.1（CI）／25.9.0（nvmrc） | `dtapps/golang/fnpack` 镜像的 `ARG NODE_VERSION`；`cmd/frontend/.nvmrc`              |
-| pnpm       | 12.16.0（CI）／12.15.0（锁定） | `dtapps/golang/fnpack` 镜像的 `ARG PNPM_VERSION`；`package.json` 的 `packageManager` |
-| sqlc       | v1.31.1                        | `dtapps/golang/fnpack` 镜像的 `ARG SQLC_VERSION`；生成代码头部同样记录该版本         |
-| goreleaser | v2.20.2                        | `Makefile` 的 `GORELEASER_VERSION`，缺失时由 `goreleaser-install` 自动安装           |
-| fnpack     | 1.2.3                          | `dtapps/golang/fnpack` 镜像的 `ARG FNPACK_VERSION`，仅 fpk 打包需要                  |
+| 组件       | 仓库内要求的版本           | 依据                                                                             |
+|------------|----------------------------|----------------------------------------------------------------------------------|
+| Go         | 1.27.3                     | `go.mod` 的 `go 1.27.3`                                                          |
+| Node       | 25.9.0                     | `cmd/frontend/.nvmrc`                                                            |
+| pnpm       | 12.15.0                    | `cmd/frontend/package.json` 的 `packageManager`                                  |
+| sqlc       | v1.31.1                    | `internal/db/db.go` 头部的 `sqlc v1.31.1`；换版本会污染生成文件 diff             |
+| goreleaser | v2.20.2                    | `Makefile` 的 `GORELEASER_VERSION`，缺失时由 `goreleaser-install` 自动安装       |
+| fnpack     | 1.3.4+（仅 fpk 打包/签名） | `scripts/goreleaser/package-fpk.sh` 会检查 `fnpack build --help` 是否含 `--cert` |
 
-Node 与 pnpm 的版本在仓库里有**两份互相不一致的记录**：CI 镜像用 `ARG NODE_VERSION=26.12.1` / `PNPM_VERSION=12.16.0`，而 `cmd/frontend/.nvmrc` 写 `25.9.0`、`cmd/frontend/package.json` 的 `packageManager` 写 `pnpm@12.15.0`。本地装哪个都不会立刻出错，但遇到「本地过、CI 不过」时，先按 CI 镜像里的实际版本对齐：`docker run --rm --platform linux/amd64 ghcr.io/dtapps/golang/fnpack:latest bash -c 'node -v && pnpm -v'`。
+Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只在打 fpk 时需要，缺失时可设 `GORELEASER_SKIP_FPK=1` 跳过。
 
 ### 工具链从哪来
 
 仓库里没有任何 `tools.go` 或 `go:generate` 清单，工具只有两条来源：
 
-| 来源                               | 覆盖的工具                                                                       | 版本策略                                                  |
-|------------------------------------|----------------------------------------------------------------------------------|-----------------------------------------------------------|
-| `make tool-deps`（`Makefile`）     | sqlc、golangci-lint、govulncheck、gojq、yamlfmt、shfmt、sql-formatter、dockerfmt | 全部 `@latest`，不锁版本                                  |
-| 手工 `go install` / 系统包管理器   | markdownfmt、fnpack、goreleaser                                                  | 自行决定（goreleaser 由 `make` 按固定版本安装）           |
-| CI 统一镜像 `dtapps/golang/fnpack` | 上述全部（含 markdownfmt、fnpack）+ Node + pnpm                                  | 全部 `ARG` 锁死，可复现（ARG 在镜像项目里，本仓不再声明） |
+| 来源                             | 覆盖的工具                                                                       | 版本策略                                        |
+|----------------------------------|----------------------------------------------------------------------------------|-------------------------------------------------|
+| `make tool-deps`（`Makefile`）   | sqlc、golangci-lint、govulncheck、gojq、yamlfmt、shfmt、sql-formatter、dockerfmt | 全部 `@latest`，不锁版本                        |
+| 手工 `go install` / 系统包管理器 | markdownfmt、fnpack、goreleaser                                                  | 自行决定（goreleaser 由 `make` 按固定版本安装） |
 
 `make tool-deps` 的实际安装清单（逐条对应 `Makefile` 的 `tool-deps` 目标）：
 
@@ -51,9 +50,9 @@ Node 与 pnpm 的版本在仓库里有**两份互相不一致的记录**：CI �
    ~/go/bin/markdownfmt -w docs/development.md
    ```
 
-2. **`fnpack` 与 `goreleaser` 也不在 `tool-deps` 里。** `fnpack` 决定 fpk 能不能打；`goreleaser` 缺失时 `make goreleaser-*` 会按 `GORELEASER_VERSION` 自动 `go install`。
+2. **`fnpack` 与 `goreleaser` 也不在 `tool-deps` 里。** `fnpack` 决定 fpk 能不能打、能不能签名（脚本只认支持 `--cert` 的 1.3.4+）；`goreleaser` 缺失时 `make goreleaser-*` 会按 `GORELEASER_VERSION` 自动 `go install`。
 
-3. **`tool-deps` 用 `@latest`，CI 镜像用固定 `ARG`。** 本地 `golangci-lint` 比 CI 新时会多出一批告警。看到只在本地出现的 lint 报错，先比版本：CI 是 `GOLANGCI_LINT_VERSION=v2.15.0`。`sqlc` 同理——生成文件头写着 `sqlc v1.31.1`，用更新版本重新 `make sqlc` 会把这行改掉，产出与仓库现有生成代码不一致的 diff。
+3. **`tool-deps` 用 `@latest`，会和仓库里记录的版本漂移。** 本地 `golangci-lint` 比生成代码/配置更新时会多出一批告警；`sqlc` 同理——生成文件头写着 `sqlc v1.31.1`，用更新版本重新 `make sqlc` 会把这行改掉，产出与仓库现有生成代码不一致的 diff。
 
 ## Make 目标参考
 
@@ -104,7 +103,7 @@ Node 与 pnpm 的版本在仓库里有**两份互相不一致的记录**：CI �
 | `format-markdown` | 全仓 `*.md`（排除 `node_modules`、`.git`、`.vscode`、`.idea`、`.codebuddy`、`.trae`、`.mimocode`） | 缺 `markdownfmt` 时静默跳过                          |
 | `format-shell`    | **只有** `fpkg/cmd/*`，参数 `shfmt -w -i 2 -ci -bn -s -ln bash`                                    | `scripts/*.sh` 不在范围内                            |
 | `format-sql`      | `internal/db/*.sql`、`internal/datadb/*.sql`，`sql-formatter --fix -l sql`                         | 格式化会改写 SQL 排版                                |
-| `format-docker`   | `.cnb`、`.github` 下的 `Dockerfile*`（仓内已无 Dockerfile）                                        | 先找 `dockerfmt`，找不到就跳过                       |
+| `format-docker`   | `.cnb`、`.github` 下的 `Dockerfile*`                                                               | 先找 `dockerfmt`，找不到就跳过                       |
 
 ### 新人最常用的 5 条命令
 
@@ -351,15 +350,15 @@ sudo tail -200 /var/log/fnmusic-sync/goroutine-dump.txt
 
 其他格式化器与其配置：
 
-| 工具                      | 配置来源                             | 覆盖                                                                                  |
-|---------------------------|--------------------------------------|---------------------------------------------------------------------------------------|
-| `gofmt`/`go fmt`/`go fix` | 标准                                 | 全部 Go                                                                               |
-| `prettier`                | `package.json` 的 `format` 脚本参数  | `cmd/frontend` + `internal/webui/www`                                                 |
-| `oxlint`                  | `cmd/frontend/.oxlintrc.json`        | `no-unused-vars`（`_` 前缀豁免）、`no-explicit-any` 为 warn，`no-console` 关闭        |
-| `yamlfmt`                 | `.yamlfmt`（2 空格、120 列、单引号） | `.cnb`、`.github` 等 YAML                                                             |
-| `markdownfmt`             | 无配置文件                           | 全仓 Markdown                                                                         |
-| `shfmt`                   | `-i 2 -ci -bn -s -ln bash`           | 仅 `fpkg/cmd/*`                                                                       |
-| `sql-formatter`           | `--fix -l sql`                       | `internal/{db,datadb}/*.sql`                                                          |
-| `dockerfmt`               | 无配置文件                           | `.cnb`、`.github` 下的 `Dockerfile*`（镜像统一后仓库内已无 Dockerfile，新增时才生效） |
+| 工具                      | 配置来源                             | 覆盖                                                                           |
+|---------------------------|--------------------------------------|--------------------------------------------------------------------------------|
+| `gofmt`/`go fmt`/`go fix` | 标准                                 | 全部 Go                                                                        |
+| `prettier`                | `package.json` 的 `format` 脚本参数  | `cmd/frontend` + `internal/webui/www`                                          |
+| `oxlint`                  | `cmd/frontend/.oxlintrc.json`        | `no-unused-vars`（`_` 前缀豁免）、`no-explicit-any` 为 warn，`no-console` 关闭 |
+| `yamlfmt`                 | `.yamlfmt`（2 空格、120 列、单引号） | `.cnb`、`.github` 等 YAML                                                      |
+| `markdownfmt`             | 无配置文件                           | 全仓 Markdown                                                                  |
+| `shfmt`                   | `-i 2 -ci -bn -s -ln bash`           | 仅 `fpkg/cmd/*`                                                                |
+| `sql-formatter`           | `--fix -l sql`                       | `internal/{db,datadb}/*.sql`                                                   |
+| `dockerfmt`               | 无配置文件                           | `.cnb`、`.github` 下的 `Dockerfile*`                                           |
 
 CI 会跑什么、失败怎么读、覆盖率为何分 Go/Node 两个 key，统一写在 [contributing.md](contributing.md)，本文不重复。

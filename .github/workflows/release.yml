@@ -246,6 +246,10 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.interior_version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # fpk 签名材料；未配置时仍打未签名包，FNPACK_REQUIRE_SIGN=1 可强制失败。
+          FNPACK_DEVELOPER_KEY: ${{ secrets.FNPACK_DEVELOPER_KEY }}
+          FNPACK_DEVELOPER_CRT: ${{ secrets.FNPACK_DEVELOPER_CRT }}
+          FNPACK_REQUIRE_SIGN: ${{ vars.FNPACK_REQUIRE_SIGN }}
         run: |
           VERSION=${VERSION} GORELEASER_CURRENT_TAG=${VERSION} REPO_SOURCE=github GITHUB_TOKEN="${GITHUB_TOKEN}" make goreleaser-release
 

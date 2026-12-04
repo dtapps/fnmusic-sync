@@ -20,7 +20,7 @@ make tool-deps     # sqlc、golangci-lint、yamlfmt、shfmt、sql-formatter、do
 make deps          # go mod tidy + 前端依赖
 ```
 
-要求 Go 1.27.3+（见 `go.mod`）、Node 25.9.0（见 `cmd/frontend/.nvmrc`；CI 镜像里用的是更高版本）与 pnpm 12.15.0（见 `cmd/frontend/package.json` 的 `packageManager`）。没有 fnOS 环境时能开发到什么程度、`make dev` / `dev-server` / `dev-frontend` 各自干什么，见 [开发指南](docs/development.md)。
+要求 Go 1.27.3+（见 `go.mod`）、Node 25.9.0（见 `cmd/frontend/.nvmrc`）与 pnpm 12.15.0（见 `cmd/frontend/package.json` 的 `packageManager`）。没有 fnOS 环境时能开发到什么程度、`make dev` / `dev-server` / `dev-frontend` 各自干什么，见 [开发指南](docs/development.md)。
 
 ## 提交规范
 
@@ -82,7 +82,7 @@ git switch -c feat/lb-playlist-range
 | CNB    | 构建、测试、代码评审、SCA / 许可证 / SBOM、CodeWiki、覆盖率 |
 | GitHub | 构建、Codecov、Coveralls                                    |
 
-分工、失败定位与覆盖率上报方式见 [docs/contributing.md](docs/contributing.md)；CI 镜像的工具版本对应关系见 [docs/ci-image.md](docs/ci-image.md)。
+分工、失败定位与覆盖率上报方式见 [docs/contributing.md](docs/contributing.md)。
 
 ## 代码与文档规范
 

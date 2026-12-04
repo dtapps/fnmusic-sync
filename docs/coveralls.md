@@ -16,14 +16,14 @@
 
 ## 2. 涉及文件清单
 
-| 文件                              | 作用                                                                                                                                                             |
-|-----------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `.github/workflows/coveralls.yml` | 唯一入口：装依赖 → 跑 Go/前端测试 → 分别上报 `flag=go` / `flag=node`                                                                                             |
-| `dtapps/golang/fnpack` 镜像       | 提供 `ghcr.io/dtapps/golang/fnpack:latest`（**与 codecov.yml 同一个**），已预装 `gotestsum`、`gojq`、`goveralls` 等；本仓库不自建，见 [ci-image.md](ci-image.md) |
-| `Makefile`（`deps` 目标）         | `go mod tidy` + `go mod download` + `pnpm --dir cmd/frontend install --frozen-lockfile`                                                                          |
-| `Makefile`（`测试覆盖率` 一节）   | 覆盖率命令与扫描 / 排除清单的唯一来源：`cover-go` / `cover-go-cobertura` / `cover-node`                                                                          |
-| `coverage.xml`                    | Go 覆盖率（Cobertura 格式，由 `gocover-cobertura` 从 `coverage.out` 转换而来）                                                                                   |
-| `cmd/frontend/coverage/lcov.info` | 前端覆盖率产物（`make cover-node` 生成）                                                                                                                         |
+| 文件                              | 作用                                                                                                                |
+|-----------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `.github/workflows/coveralls.yml` | 唯一入口：装依赖 → 跑 Go/前端测试 → 分别上报 `flag=go` / `flag=node`                                                |
+| `dtapps/golang/fnpack` 镜像       | 提供 `ghcr.io/dtapps/golang/fnpack:latest`（**与 codecov.yml 同一个**），已预装 `gotestsum`、`gojq`、`goveralls` 等 |
+| `Makefile`（`deps` 目标）         | `go mod tidy` + `go mod download` + `pnpm --dir cmd/frontend install --frozen-lockfile`                             |
+| `Makefile`（`测试覆盖率` 一节）   | 覆盖率命令与扫描 / 排除清单的唯一来源：`cover-go` / `cover-go-cobertura` / `cover-node`                             |
+| `coverage.xml`                    | Go 覆盖率（Cobertura 格式，由 `gocover-cobertura` 从 `coverage.out` 转换而来）                                      |
+| `cmd/frontend/coverage/lcov.info` | 前端覆盖率产物（`make cover-node` 生成）                                                                            |
 
 > **没有 `.github/coveralls.yml`**：与 Codecov 的 `.github/codecov.yml` 不同，Coveralls 的阈值 / PR 注释 / 徽章都在 Coveralls 后台仓库设置里配，仓库内不需要配置文件。
 
@@ -116,7 +116,7 @@ Coveralls 以 **build** 为单位聚合报告，go / node 两份数据必须落�
 
 - 因此工作流**不需要** `setup-go` / `setup-node` / `apt-get install`。
 - **本仓库非 Wails**：镜像不含 GTK/WebKit，Go 测试也不需要 CGO 链接系统库。
-- 镜像由 `dtapps/golang/fnpack` 统一维护并推送到 GHCR，**首次运行不需要任何准备**（本仓库不再有 `ci-image.yml`）。
+- 镜像由 `dtapps/golang/fnpack` 统一维护并推送到 GHCR，**首次运行不需要任何准备**。
 
 ## 6. 验证与排错
 
