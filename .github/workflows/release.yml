@@ -312,7 +312,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.0.8
+        uses: dtapps/release-changelog-action@v1.0.9
         with:
           mode: release
           version: ${{ needs.prepare.outputs.interior_version }}
