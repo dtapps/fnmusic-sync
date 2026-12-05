@@ -17,7 +17,9 @@ name: Coveralls
 
 on:
   push:
+    branches: ['**']
   pull_request:
+    branches: ['**']
 
 permissions:
   contents: read
@@ -35,6 +37,10 @@ concurrency:
 
 jobs:
   coverage:
+    # 同仓 PR 的 head 分支 push 已经被 push 事件跑过一份，这里只接 fork 的 PR
+    #（fork 的 push 不会触发本仓 workflow，必须靠 pull_request 兜底）。
+    # 这样任意场景下每个工作流都只真跑一份，无需 gh / 额外 job / 额外权限。
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-26.04
     # 统一使用预构建的 CI 基础镜像（含 Go/Node/pnpm + 全部 Go 工具链）
     container:

@@ -19,8 +19,8 @@ updates:
     schedule:
       interval: 'daily'
     cooldown:
-      # 不启用冷却时间
-      default-days: 0
+      # 1 天冷却时间
+      default-days: 1
     labels:
       - 'dependencies'
       - 'frontend'
