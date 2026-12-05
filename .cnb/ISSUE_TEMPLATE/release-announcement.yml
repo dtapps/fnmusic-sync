@@ -22,7 +22,8 @@ body:
         每次发布新版本在这里登记一条公告，关注 Issue 列表即可看到更新；缺陷反馈与功能建议请使用对应模板。
 
         > **多数公告不用手填**：CNB 发布流水线在 Release 发布成功后会自动创建一条公告
-        > （正文与 Release 正文同源，见 `.cnb/workflows/release.yml` 的「创建发版公告」）。
+        > （release-announce 插件按标题幂等创建 / 更新，见 `.cnb/workflows/release.yml`
+        > 的「发布发版公告」；正文为发布信息 + 变更内容）。
         > 只有需要补发或手工补一条时才用本模板。
 
         **版本号规则**（与 CNB / GitHub 发布流水线同口径，tag 统一带 `v` 前缀）：
