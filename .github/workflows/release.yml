@@ -71,7 +71,7 @@ jobs:
 
       - name: 解析版本号
         id: version
-        uses: dtapps/release-version-action@v1.0.8
+        uses: dtapps/release-version-action@v1.0.10
         with:
           mode: parse
           version: ${{ inputs.version || 'nightly' }}
@@ -80,7 +80,7 @@ jobs:
           nightly_fallback: error
 
       - name: 校验版本号与 tag
-        uses: dtapps/release-version-action@v1.0.8
+        uses: dtapps/release-version-action@v1.0.10
         with:
           mode: validate
           version: ${{ steps.version.outputs.tag }}
