@@ -62,6 +62,11 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+      latest_stable: ${{ steps.validate.outputs.latest_stable }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -80,12 +85,72 @@ jobs:
           nightly_fallback: error
 
       - name: 校验版本号与 tag
+        id: validate
         uses: dtapps/release-version-action@v1.0.10
         with:
           mode: validate
           version: ${{ steps.version.outputs.tag }}
           fetch_tags: true
           allow_existing_nightly: true
+
+      # 7 个 parse 输出是同一组互相约束的参数，先在这里核对，
+      # 避免「tag 与 version 不是同一个版本」一路带到打包与 Release。
+      - name: 核对版本参数
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          VERSION_TYPE: ${{ steps.version.outputs.version_type }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
+          VERSION_BASE: ${{ steps.version.outputs.version_base }}
+          VERSION_PKG: ${{ steps.version.outputs.version_pkg }}
+          VALIDATED: ${{ steps.validate.outputs.validated }}
+          LATEST_STABLE: ${{ steps.validate.outputs.latest_stable }}
+        run: |
+          set -eu
+          die() { echo "❌ $*" >&2; exit 1; }
+
+          [ -n "${TAG}" ] || die "解析结果 tag 为空"
+          [ -n "${VERSION}" ] || die "解析结果 version 为空"
+          case "${TAG}" in
+            v* | V*) ;;
+            *) die "tag 必须以 v/V 开头：${TAG}" ;;
+          esac
+          case "${TAG}" in
+            "v${VERSION}" | "V${VERSION}") ;;
+            *) die "tag=${TAG} 与 version=${VERSION} 不是同一个版本" ;;
+          esac
+
+          case "${PRERELEASE}" in true | false) ;; *) die "prerelease 只能是 true/false：${PRERELEASE}" ;; esac
+          case "${VERSION_TYPE}" in 正式版 | 预发布) ;; *) die "version_type 只能是 正式版/预发布：${VERSION_TYPE}" ;; esac
+          case "${CHANNEL}" in stable | rc | beta | alpha | nightly) ;; *) die "channel 非法：${CHANNEL}" ;; esac
+          if [ "${CHANNEL}" = "stable" ]; then
+            [ "${PRERELEASE}" = "false" ] || die "channel=stable 但 prerelease=${PRERELEASE}"
+            [ "${VERSION_TYPE}" = "正式版" ] || die "channel=stable 但 version_type=${VERSION_TYPE}"
+          else
+            [ "${PRERELEASE}" = "true" ] || die "channel=${CHANNEL} 但 prerelease=${PRERELEASE}"
+            [ "${VERSION_TYPE}" = "预发布" ] || die "channel=${CHANNEL} 但 version_type=${VERSION_TYPE}"
+          fi
+
+          case "${VERSION}" in
+            [0-9]*.[0-9]*.[0-9]*)
+              expected_base=$(printf '%s' "${VERSION}" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+              [ "${VERSION_BASE}" = "${expected_base}" ] \
+                || die "version_base=${VERSION_BASE} 与 version=${VERSION} 的前三段不符（应为 ${expected_base}）"
+              expected_pkg=$(printf '%s' "${VERSION}" | sed 's/-/~/g')
+              [ "${VERSION_PKG}" = "${expected_pkg}" ] \
+                || die "version_pkg=${VERSION_PKG} 与 version=${VERSION} 不符（应为 ${expected_pkg}）"
+              ;;
+            *)
+              [ -n "${VERSION_BASE}" ] || die "version_base 为空"
+              [ -n "${VERSION_PKG}" ] || die "version_pkg 为空"
+              echo "⚠️ 非三段数字版本 ${VERSION}，跳过 version_base/version_pkg 形态核对"
+              ;;
+          esac
+
+          [ "${VALIDATED}" = "true" ] || die "validate 阶段未通过（validated=${VALIDATED}）"
+          echo "版本参数核对通过：${TAG} / ${VERSION_TYPE} / ${CHANNEL} / base=${VERSION_BASE} / pkg=${VERSION_PKG} / latest_stable=${LATEST_STABLE:-（无）}"
 
   prepare:
     needs: version-gate
@@ -131,6 +196,8 @@ jobs:
         env:
           TAG: ${{ needs['version-gate'].outputs.tag }}
           PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
+          VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+          CHANNEL: ${{ needs['version-gate'].outputs.channel }}
         run: |
           set -eu
 
@@ -139,8 +206,9 @@ jobs:
           export GIT_CONFIG_VALUE_0="$(pwd)"
 
           PROJECT_NAME="FnMusicSync"
+          # 标题直接取 version_type / channel，不再硬编码「预发布」。
           if [ "${PRERELEASE}" = "true" ]; then
-            RELEASE_TITLE="${PROJECT_NAME} ${TAG} (预发布)"
+            RELEASE_TITLE="${PROJECT_NAME} ${TAG}（${VERSION_TYPE} · ${CHANNEL}）"
           else
             RELEASE_TITLE="${PROJECT_NAME} ${TAG}"
           fi
@@ -241,17 +309,23 @@ jobs:
       - name: 安装全部前端依赖
         run: make deps-node
 
+      # tag / version 落到构建入口：
+      #   tag     → VERSION / GORELEASER_CURRENT_TAG（Git Tag 形态，带 v）
+      #   version → make 命令行的 PKG_VERSION（包元数据与前端 package.json，不带 v）
+      # version_base / version_pkg / channel 在下方校验与元数据步骤里消费。
       - name: 打包 Linux 产物（tar.gz/deb/fpk）
         shell: bash
         env:
-          VERSION: ${{ needs.prepare.outputs.interior_version }}
+          VERSION: ${{ needs['version-gate'].outputs.tag }}
+          PKG_VERSION: ${{ needs['version-gate'].outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # fpk 签名材料；未配置时仍打未签名包，FNPACK_REQUIRE_SIGN=1 可强制失败。
           FNPACK_DEVELOPER_KEY: ${{ secrets.FNPACK_DEVELOPER_KEY }}
           FNPACK_DEVELOPER_CRT: ${{ secrets.FNPACK_DEVELOPER_CRT }}
           FNPACK_REQUIRE_SIGN: ${{ vars.FNPACK_REQUIRE_SIGN }}
         run: |
-          VERSION=${VERSION} GORELEASER_CURRENT_TAG=${VERSION} REPO_SOURCE=github GITHUB_TOKEN="${GITHUB_TOKEN}" make goreleaser-release
+          VERSION=${VERSION} GORELEASER_CURRENT_TAG=${VERSION} REPO_SOURCE=github GITHUB_TOKEN="${GITHUB_TOKEN}" \
+            make goreleaser-release PKG_VERSION="${PKG_VERSION}"
 
       # 校验文件由 GoReleaser 生成 tar.gz/deb 部分，package-fpk.sh 在打完 fpk 后追加。
       # 正文的「校验」一节只在 dist/SHA256SUMS 存在时才写，这里再兜底确认各类包都在。
@@ -268,6 +342,91 @@ jobs:
           done
           cat dist/SHA256SUMS
 
+      # version_pkg / version_base 的落地点核对：
+      #   deb 用 ~ 排序版本（1.2.3~rc.1），保证 rc 不会比同版本正式版「更新」；
+      #   fpk manifest 只接受 x.y.z[-整数]，必须落在 version_base 上。
+      - name: 校验包版本口径（deb/fpk）
+        shell: bash
+        env:
+          VERSION_BASE: ${{ needs['version-gate'].outputs.version_base }}
+          VERSION_PKG: ${{ needs['version-gate'].outputs.version_pkg }}
+          CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+        run: |
+          set -eu
+          die() { echo "❌ $*" >&2; exit 1; }
+
+          deb=$(ls dist/*.deb 2>/dev/null | head -n 1 || true)
+          [ -n "$deb" ] || die "没有找到 deb 产物"
+          if command -v dpkg-deb >/dev/null 2>&1; then
+            deb_version=$(dpkg-deb -f "$deb" Version)
+          else
+            # 精简镜像可能没有 dpkg-deb：deb 是 ar 包，直接读 control。
+            tmp=$(mktemp -d)
+            deb_abs=$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")
+            (cd "$tmp" && ar x "$deb_abs")
+            control=$(ls "$tmp"/control.tar.* 2>/dev/null | head -n 1)
+            [ -n "$control" ] || die "无法读取 ${deb} 的 control 归档"
+            deb_version=$(tar -xOf "$control" ./control 2>/dev/null | sed -n 's/^Version:[[:space:]]*//p')
+            rm -rf "$tmp"
+          fi
+          expected_deb="${VERSION_PKG}-1"
+          [ "$deb_version" = "$expected_deb" ] \
+            || die "deb Version=${deb_version}，期望 ${expected_deb}（来自 version_pkg）"
+
+          for fpk in dist/*.fpk; do
+            [ -f "$fpk" ] || continue
+            fpk_version=$(tar -xzOf "$fpk" manifest 2>/dev/null \
+              | sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*//p' | head -n 1)
+            [ -n "$fpk_version" ] || die "无法读取 ${fpk} 的 manifest version"
+            case "$fpk_version" in
+              "${VERSION_BASE}" | "${VERSION_BASE}"-*) ;;
+              *) die "${fpk} manifest version=${fpk_version}，未落在 version_base=${VERSION_BASE} 上" ;;
+            esac
+            echo "✓ ${fpk##*/} manifest version=${fpk_version}（base=${VERSION_BASE}, channel=${CHANNEL}）"
+          done
+          echo "✓ ${deb##*/} Version=${deb_version}（version_pkg=${VERSION_PKG}）"
+
+      # 制品命名与机器可读元数据：文件名同时带 version 与 channel，
+      # 内容覆盖 7 个版本字段。Release 正文只识别压缩包/安装包扩展名，JSON 不会混进产物表格。
+      - name: 生成版本元数据
+        shell: bash
+        env:
+          TAG: ${{ needs['version-gate'].outputs.tag }}
+          VERSION: ${{ needs['version-gate'].outputs.version }}
+          PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
+          VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+          CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+          VERSION_BASE: ${{ needs['version-gate'].outputs.version_base }}
+          VERSION_PKG: ${{ needs['version-gate'].outputs.version_pkg }}
+          LATEST_STABLE: ${{ needs['version-gate'].outputs.latest_stable }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          meta="dist/fnmusic-sync-${VERSION}-${CHANNEL}.release.json"
+          {
+            printf '{\n'
+            printf '  "project": "fnmusic-sync",\n'
+            printf '  "tag": "%s",\n' "${TAG}"
+            printf '  "version": "%s",\n' "${VERSION}"
+            printf '  "prerelease": %s,\n' "${PRERELEASE}"
+            printf '  "version_type": "%s",\n' "${VERSION_TYPE}"
+            printf '  "channel": "%s",\n' "${CHANNEL}"
+            printf '  "version_base": "%s",\n' "${VERSION_BASE}"
+            printf '  "version_pkg": "%s",\n' "${VERSION_PKG}"
+            printf '  "commit": "%s",\n' "${COMMIT}"
+            printf '  "latest_stable": "%s",\n' "${LATEST_STABLE}"
+            printf '  "build_time": "%s",\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            printf '  "artifacts": [\n'
+            first=1
+            for f in dist/*.deb dist/*.fpk dist/fnmusic-sync-linux-*.tar.gz dist/SHA256SUMS; do
+              [ -f "$f" ] || continue
+              if [ "$first" -eq 1 ]; then first=0; else printf ',\n'; fi
+              printf '    "%s"' "${f##*/}"
+            done
+            printf '\n  ]\n}\n'
+          } > "$meta"
+          cat "$meta"
+
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
@@ -277,6 +436,7 @@ jobs:
             dist/*.fpk
             dist/fnmusic-sync-linux-*.tar.gz
             dist/SHA256SUMS
+            dist/*.release.json
           if-no-files-found: error
           retention-days: 1
 
@@ -398,6 +558,8 @@ jobs:
       SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
       PRERELEASE: ${{ needs.prepare.outputs.pre_release }}
       VERSION: ${{ needs.prepare.outputs.interior_version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
       BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
       GIT_COMMIT: ${{ needs.prepare.outputs.git_commit }}
     steps:
@@ -429,10 +591,11 @@ jobs:
           TITLE="FnMusicSync ${TAG} 构建完成"
           TAGS="FnMusicSync|stable"
           if [ "${PRERELEASE}" = "true" ]; then
-            TITLE="FnMusicSync ${TAG} (预发布) 构建完成"
+            TITLE="FnMusicSync ${TAG}（${VERSION_TYPE} · ${CHANNEL}）构建完成"
             TAGS="FnMusicSync|prerelease"
           fi
           DESP="**版本**: \`${TAG}\`  "$'\n'
+          DESP="${DESP}**渠道**: ${CHANNEL}（${VERSION_TYPE}）  "$'\n'
           # 构建时间换算成中国时区（UTC+8）展示：BUILD_TIME 是 UTC ISO8601（...Z），
           # 直接 `date -d "$BT" -u` 只是把同一时刻按 UTC 格式化（显示的还是 UTC），
           # 不能再标成 UTC+8，所以这里用 TZ=Asia/Shanghai 真正换时区。

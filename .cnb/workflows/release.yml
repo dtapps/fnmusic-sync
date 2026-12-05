@@ -16,20 +16,94 @@
         default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式传 version: nightly；版本号非空时原样解析，不受该开关影响
         fetch_tags: true
         nightly_fallback: error
+      # parse 的 7 个版本字段全部导出，各自有明确下游（对照下表，禁止只取 tag 用）：
+      #   tag          → Git Tag / Release tag / GoReleaser CURRENT_TAG / changelog 基准
+      #   version      → 包元数据（deb / fpk / package.json / buildinfo），不带 v
+      #   prerelease   → git:release 的 preRelease 分流（布尔语义）
+      #   version_type → Release 标题 / 通知文案（正式版 / 预发布）
+      #   channel      → 打包渠道偏移、公告与通知归类、制品命名
+      #   version_base → fpk manifest 基版本、deb upstream 基版本
+      #   version_pkg  → deb 的 ~ 预发布排序版本（dpkg 校验依据）
       exports:
-        tag: INTERIOR_VERSION
+        tag: INTERIOR_TAG
+        version: INTERIOR_VERSION
         prerelease: PRE_RELEASE
+        version_type: VERSION_TYPE
+        channel: VERSION_CHANNEL
+        version_base: VERSION_BASE
+        version_pkg: VERSION_PKG
+        pre_note: VERSION_PRE_NOTE
 
     - name: 校验版本号与 tag
       image: docker.cnb.cool/dtapp/plugins/release-version:latest
       settings:
         mode: validate
-        version: ${INTERIOR_VERSION}
+        version: ${INTERIOR_TAG} # 必须用 parse 归一化后的 tag，不能传裸 nightly
         fetch_tags: true
         allow_existing_nightly: false
       exports:
         validated: VERSION_VALIDATED
         latest_stable: LATEST_STABLE
+
+    # 把 7 个字段当作一组互相约束的参数核对，避免「tag 与 version 不是同一个版本」
+    # 这类拼装错误一路带到打包、Release 和公告里。
+    - name: 核对版本参数
+      script: |
+        set -eu
+        die() {
+          echo "❌ $*" >&2
+          exit 1
+        }
+
+        [ -n "${INTERIOR_TAG:-}" ] || die "解析结果 tag 为空"
+        [ -n "${INTERIOR_VERSION:-}" ] || die "解析结果 version 为空"
+        case "${INTERIOR_TAG}" in
+          v* | V*) ;;
+          *) die "tag 必须以 v/V 开头：${INTERIOR_TAG}" ;;
+        esac
+        case "${INTERIOR_TAG}" in
+          "v${INTERIOR_VERSION}" | "V${INTERIOR_VERSION}") ;;
+          *) die "tag=${INTERIOR_TAG} 与 version=${INTERIOR_VERSION} 不是同一个版本" ;;
+        esac
+
+        case "${PRE_RELEASE:-}" in true | false) ;; *) die "prerelease 只能是 true/false：${PRE_RELEASE:-}" ;; esac
+        case "${VERSION_TYPE:-}" in 正式版 | 预发布) ;; *) die "version_type 只能是 正式版/预发布：${VERSION_TYPE:-}" ;; esac
+        case "${VERSION_CHANNEL:-}" in stable | rc | beta | alpha | nightly) ;; *) die "channel 非法：${VERSION_CHANNEL:-}" ;; esac
+        if [ "${VERSION_CHANNEL}" = "stable" ]; then
+          [ "${PRE_RELEASE}" = "false" ] || die "channel=stable 但 prerelease=${PRE_RELEASE}"
+          [ "${VERSION_TYPE}" = "正式版" ] || die "channel=stable 但 version_type=${VERSION_TYPE}"
+        else
+          [ "${PRE_RELEASE}" = "true" ] || die "channel=${VERSION_CHANNEL} 但 prerelease=${PRE_RELEASE}"
+          [ "${VERSION_TYPE}" = "预发布" ] || die "channel=${VERSION_CHANNEL} 但 version_type=${VERSION_TYPE}"
+        fi
+
+        case "${INTERIOR_VERSION}" in
+          [0-9]*.[0-9]*.[0-9]*)
+            expected_base=$(printf '%s' "${INTERIOR_VERSION}" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
+            [ "${VERSION_BASE:-}" = "${expected_base}" ] \
+              || die "version_base=${VERSION_BASE:-} 与 version=${INTERIOR_VERSION} 的前三段不符（应为 ${expected_base}）"
+            expected_pkg=$(printf '%s' "${INTERIOR_VERSION}" | sed 's/-/~/g')
+            [ "${VERSION_PKG:-}" = "${expected_pkg}" ] \
+              || die "version_pkg=${VERSION_PKG:-} 与 version=${INTERIOR_VERSION} 不符（应为 ${expected_pkg}）"
+            ;;
+          *)
+            # vYYYYMMDDHHmmss 这类时间戳版本没有三段基版本，只要求字段非空。
+            [ -n "${VERSION_BASE:-}" ] || die "version_base 为空"
+            [ -n "${VERSION_PKG:-}" ] || die "version_pkg 为空"
+            echo "⚠️ 非三段数字版本 ${INTERIOR_VERSION}，跳过 version_base/version_pkg 形态核对"
+            ;;
+        esac
+
+        [ "${VERSION_VALIDATED:-}" = "true" ] || die "validate 阶段未通过（validated=${VERSION_VALIDATED:-}）"
+
+        echo "版本参数核对通过"
+        echo "  pre_note      = ${VERSION_PRE_NOTE:-${INTERIOR_TAG}}"
+        echo "  tag           = ${INTERIOR_TAG}"
+        echo "  version       = ${INTERIOR_VERSION}"
+        echo "  version_type  = ${VERSION_TYPE} / channel=${VERSION_CHANNEL} / prerelease=${PRE_RELEASE}"
+        echo "  version_base  = ${VERSION_BASE}"
+        echo "  version_pkg   = ${VERSION_PKG}"
+        echo "  latest_stable = ${LATEST_STABLE:-（无，首次发布）}"
 
     # 只在解析与校验都成功后通知；校验失败时发布主体的 await 会随门禁失败一起结束。
     - name: 通知版本门禁通过
@@ -37,8 +111,14 @@
       options:
         key: fnmusic-sync-release-version-gate
         data:
-          tag: ${INTERIOR_VERSION}
+          tag: ${INTERIOR_TAG}
+          version: ${INTERIOR_VERSION}
           prerelease: ${PRE_RELEASE}
+          version_type: ${VERSION_TYPE}
+          channel: ${VERSION_CHANNEL}
+          version_base: ${VERSION_BASE}
+          version_pkg: ${VERSION_PKG}
+          latest_stable: ${LATEST_STABLE}
 
 .trigger_release: &trigger_release
   name: 发布
@@ -71,8 +151,14 @@
       options:
         key: fnmusic-sync-release-version-gate
       exports:
-        tag: INTERIOR_VERSION
+        tag: INTERIOR_TAG
+        version: INTERIOR_VERSION
         prerelease: PRE_RELEASE
+        version_type: VERSION_TYPE
+        channel: VERSION_CHANNEL
+        version_base: VERSION_BASE
+        version_pkg: VERSION_PKG
+        latest_stable: LATEST_STABLE
 
     - name: 同步脚本
       script: |
@@ -86,9 +172,86 @@
     - name: 安装全部前端依赖
       script: make deps-node
 
+    # tag / version 落到构建入口：
+    #   INTERIOR_TAG     → VERSION / GORELEASER_CURRENT_TAG（Git Tag 形态，带 v）
+    #   INTERIOR_VERSION → make 命令行的 PKG_VERSION（包元数据与前端 package.json，不带 v）
+    # version_base / version_pkg / channel 不塞给打包器，而是在后续
+    # 「校验包版本口径」「生成版本元数据」两个 stage 里消费。
     - name: 打包 Linux 产物（tar.gz/deb/fpk）
-      script: VERSION=${INTERIOR_VERSION} GORELEASER_CURRENT_TAG=${INTERIOR_VERSION} REPO_SOURCE=cnb CNB_TOKEN="$UPDATE_TOKEN"
-        make goreleaser-release
+      script: VERSION=${INTERIOR_TAG} GORELEASER_CURRENT_TAG=${INTERIOR_TAG} REPO_SOURCE=cnb CNB_TOKEN="$UPDATE_TOKEN"
+        make goreleaser-release PKG_VERSION=${INTERIOR_VERSION}
+
+    # version_pkg / version_base 的落地点核对：
+    #   deb 用 ~ 排序版本（1.2.3~rc.1），保证 rc 不会比同版本正式版「更新」；
+    #   fpk manifest 只接受 x.y.z[-整数]，必须落在 version_base 上。
+    - name: 校验包版本口径（deb/fpk）
+      script: |
+        set -eu
+        die() {
+          echo "❌ $*" >&2
+          exit 1
+        }
+
+        deb=$(ls dist/*.deb 2>/dev/null | head -n 1 || true)
+        [ -n "$deb" ] || die "没有找到 deb 产物"
+        if command -v dpkg-deb >/dev/null 2>&1; then
+          deb_version=$(dpkg-deb -f "$deb" Version)
+        else
+          # 精简镜像可能没有 dpkg-deb：deb 是 ar 包，直接读 control。
+          tmp=$(mktemp -d)
+          deb_abs=$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")
+          (cd "$tmp" && ar x "$deb_abs")
+          control=$(ls "$tmp"/control.tar.* 2>/dev/null | head -n 1)
+          [ -n "$control" ] || die "无法读取 ${deb} 的 control 归档"
+          deb_version=$(tar -xOf "$control" ./control 2>/dev/null | sed -n 's/^Version:[[:space:]]*//p')
+          rm -rf "$tmp"
+        fi
+        expected_deb="${VERSION_PKG}-1"
+        [ "$deb_version" = "$expected_deb" ] \
+          || die "deb Version=${deb_version}，期望 ${expected_deb}（来自 version_pkg）"
+
+        for fpk in dist/*.fpk; do
+          [ -f "$fpk" ] || continue
+          fpk_version=$(tar -xzOf "$fpk" manifest 2>/dev/null \
+            | sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*//p' | head -n 1)
+          [ -n "$fpk_version" ] || die "无法读取 ${fpk} 的 manifest version"
+          case "$fpk_version" in
+            "${VERSION_BASE}" | "${VERSION_BASE}"-*) ;;
+            *) die "${fpk} manifest version=${fpk_version}，未落在 version_base=${VERSION_BASE} 上" ;;
+          esac
+          echo "✓ ${fpk##*/} manifest version=${fpk_version}（base=${VERSION_BASE}, channel=${VERSION_CHANNEL}）"
+        done
+        echo "✓ ${deb##*/} Version=${deb_version}（version_pkg=${VERSION_PKG}）"
+
+    # 制品命名与机器可读元数据：文件名同时带 version 与 channel，
+    # 内容覆盖 7 个版本字段。Release 正文只识别压缩包/安装包扩展名，JSON 不会混进产物表格。
+    - name: 生成版本元数据
+      script: |
+        set -eu
+        meta="dist/fnmusic-sync-${INTERIOR_VERSION}-${VERSION_CHANNEL}.release.json"
+        {
+          printf '{\n'
+          printf '  "project": "fnmusic-sync",\n'
+          printf '  "tag": "%s",\n' "${INTERIOR_TAG}"
+          printf '  "version": "%s",\n' "${INTERIOR_VERSION}"
+          printf '  "prerelease": %s,\n' "${PRE_RELEASE}"
+          printf '  "version_type": "%s",\n' "${VERSION_TYPE}"
+          printf '  "channel": "%s",\n' "${VERSION_CHANNEL}"
+          printf '  "version_base": "%s",\n' "${VERSION_BASE}"
+          printf '  "version_pkg": "%s",\n' "${VERSION_PKG}"
+          printf '  "commit": "%s",\n' "${CNB_COMMIT:-}"
+          printf '  "latest_stable": "%s",\n' "${LATEST_STABLE:-}"
+          printf '  "build_time": "%s",\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          printf '  "artifacts": [\n'
+          first=1
+          for f in dist/*.deb dist/*.fpk dist/fnmusic-sync-linux-*.tar.gz dist/SHA256SUMS; do
+            [ -f "$f" ] || continue
+            if [ "$first" -eq 1 ]; then first=0; else printf ',\n'; fi
+            printf '    "%s"' "${f##*/}"
+          done
+          printf '\n  ]\n}\n'
+        } > "$meta"
+        cat "$meta"
 
     # 校验文件由 GoReleaser 生成 tar.gz/deb 部分，package-fpk.sh 在打完 fpk 后追加。
     # 正文的「校验」一节只在 dist/SHA256SUMS 存在时才写，这里再兜底确认各类包都在。
@@ -108,7 +271,7 @@
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       settings:
         mode: release
-        version: ${INTERIOR_VERSION}
+        version: ${INTERIOR_TAG} # tag 形态（带 v）；changelog 会按渠道后缀挑同渠道基准
         commit: ${CNB_COMMIT}
         artifact_dir: dist
         artifact_layout: single
@@ -136,19 +299,21 @@
       type: git:release
       options:
         overlying: false
-        tag: ${INTERIOR_VERSION}
-        title: FnMusicSync ${INTERIOR_VERSION}
+        tag: ${INTERIOR_TAG}
+        title: FnMusicSync ${INTERIOR_TAG}
         descriptionFromFile: release_body.md
         preRelease: false
         latest: true
 
+    # 标题直接用 version_type + channel，不再硬编码「预发布」：
+    # 未来新增渠道或调整文案时只改插件口径，流水线不会和版本号打架。
     - name: 发布 Release（预发布）
       if: '[ "${PRE_RELEASE}" = "true" ]'
       type: git:release
       options:
         overlying: false
-        tag: ${INTERIOR_VERSION}
-        title: FnMusicSync ${INTERIOR_VERSION} (预发布)
+        tag: ${INTERIOR_TAG}
+        title: FnMusicSync ${INTERIOR_TAG}（${VERSION_TYPE} · ${VERSION_CHANNEL}）
         descriptionFromFile: release_body.md
         preRelease: true
         latest: false
@@ -158,12 +323,13 @@
       image: cnbcool/attachments:latest
       settings:
         type: UPLOAD
-        tag: ${INTERIOR_VERSION}
+        tag: ${INTERIOR_TAG}
         attachments:
           - 'dist/*.deb'
           - 'dist/*.fpk'
           - 'dist/fnmusic-sync-linux-*.tar.gz'
           - 'dist/SHA256SUMS'
+          - 'dist/*.release.json' # 版本元数据，文件名含 version + channel
       exports:
         FILES: FILES
 
@@ -178,7 +344,7 @@
       allowFailure: true
       settings:
         mode: issue # 输出模式：`changelog`（仅变更内容）/ `release`（完整正文）/ `issue`（发布信息 + 变更内容），详见「三种模式」
-        version: ${INTERIOR_VERSION} # 当前版本，接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`-beta.N`、`-alpha.N`、`-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`；省略 `v` 时自动补齐
+        version: ${INTERIOR_TAG} # 当前版本（tag 形态），接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`-beta.N`、`-alpha.N`、`-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`
         out_file: announcement_body.md # 正文输出文件；相对于 `workspace`，也可以使用绝对路径
         fetch_tags: true # 是否尽力执行 `git fetch --tags`；失败只告警，继续使用本地 Tag
         fetch_history: true # 是否尽力补全浅克隆历史；先尝试 `--unshallow`，失败后尝试 `--depth 1000`
@@ -190,7 +356,7 @@
       image: docker.cnb.cool/dtapp/plugins/release-announce:latest
       allowFailure: true
       settings:
-        version: ${INTERIOR_VERSION} # 发布版本号；通常取 release-changelog 的 `version` 输出
+        version: ${INTERIOR_TAG} # 发布版本号（tag 形态）；通常取 release-changelog 的 `version` 输出
         previous_tag: ${ANNOUNCEMENT_PREVIOUS_TAG} # 上一个对比 tag；通常取 release-changelog 的 `previous_tag` 输出
         body_file: ${ANNOUNCEMENT_BODY_FILE} # 公告正文文件；通常取 release-changelog 的 `body_file` 输出
         comment: true # 是否在公告发布后追加评论
