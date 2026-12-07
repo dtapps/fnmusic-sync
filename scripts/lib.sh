@@ -60,6 +60,38 @@ fmt_duration() {
   fi
 }
 
+# tool_cmd <名称>：解析工具该怎么调用，结果写入全局数组 TOOL_CMD。
+#
+# 优先级（三段式，逐段回退）：
+#   1. 当前目录是 Go 项目（存在 go.mod），且该工具已在 go.mod 的 tool 指令里声明
+#      → TOOL_CMD=(go tool <名称>)，版本跟着 go.mod 走，不依赖 PATH；
+#   2. PATH 中有同名命令 → TOOL_CMD=(<名称>)，即原来「装没装」的判断；
+#   3. 两者都不行 → 返回 1，由调用方决定是跳过还是报错。
+#
+# 探测用 `go tool -n`：它只打印将要执行的命令路径、不真的运行工具
+# （直接 `go tool <名称>` 会立刻开始格式化）。首次探测可能触发一次构建，
+# 之后命中 go build cache，耗时在几十毫秒量级。
+#
+# 结果必须是数组：`go tool yamlfmt` 是两段命令，存成字符串再展开会被拆错。
+#
+# TOOL_CMD 是写给调用方（scripts/format.sh）读的，单看本文件会误报「未使用」。
+# shellcheck disable=SC2034
+tool_cmd() {
+  local name="$1"
+  TOOL_CMD=()
+  if [ -f go.mod ] && command -v go >/dev/null 2>&1; then
+    if go tool -n "$name" >/dev/null 2>&1; then
+      TOOL_CMD=(go tool "$name")
+      return 0
+    fi
+  fi
+  if command -v "$name" >/dev/null 2>&1; then
+    TOOL_CMD=("$name")
+    return 0
+  fi
+  return 1
+}
+
 # run_step <标签> <函数名> [参数...]：计时执行一个函数，并打印耗时。
 # 无论函数成功还是失败都会打印耗时；失败时返回函数的退出码。
 #

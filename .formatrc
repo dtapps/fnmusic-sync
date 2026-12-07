@@ -1,0 +1,106 @@
+# scripts/format.sh 的项目配置（bash 赋值语法），脚本启动时会 source 这个文件。
+#
+# - 这里与 scripts/format.sh 的「默认配置区」一一对应：参数、文件名匹配、目标、
+#   排除都在这里，写了的项覆盖脚本默认值。工具命令与安装提示是通用值，留在脚本里。
+# - 与脚本默认值相同的项可以直接删掉，删掉即跟随脚本默认（脚本升级时更省心）。
+# - 数组是整体覆盖，不是追加，空数组写成 ()。
+# - 路径与模式相对仓库根目录，不存在的目标会自动跳过。
+# - 排除模式是 [[ ]] 的 glob：写具体文件排除单个文件（"./README.md"），
+#   写 "./dir/*" 排除整个目录下的内容，对目录扫描和显式目标都生效。
+
+# YAML：配置文件（留空或文件不存在则用工具默认配置）、额外参数、目标文件 / 目录
+YAMLFMT_CONF=".yamlfmt"
+YAMLFMT_ARGS=()
+YAML_TARGETS=(
+  ".cnb"
+  ".github"
+  "cmd"
+  ".cnb.yml"
+  ".golangci.yml"
+  ".goreleaser.yaml"
+)
+YAML_EXCLUDES=(
+  "*/node_modules/*"
+  "cmd/frontend/pnpm-lock.yaml"
+)
+
+# JSON：严格 JSON，参数（gojq 过滤器）、文件名匹配、目标、排除
+# 目标写目录会递归扫描 JSON_GLOB（*.json），写文件则按显式路径直接格式化、
+# 不看后缀（适合 fpkg 这类无后缀 JSON）；两种来源都会先过 JSON_EXCLUDES。
+# 带注释 / 无引号 key / 尾逗号的 JSON5 不在这里，走下面的 JSON5 步骤。
+JSONFMT_ARGS=(.)
+JSON_GLOB="*.json"
+JSON_TARGETS=(
+  "cmd/frontend/"
+  "fpkg/app/ui/config"
+  "fpkg/config/privilege"
+  "fpkg/config/resource"
+  "fpkg/wizard/config"
+  "fpkg/wizard/install"
+  "fpkg/wizard/uninstall"
+)
+JSON_EXCLUDES=(
+  '*/node_modules/*'
+)
+
+# JSON5：用 jsonfmt（Go 工具）处理 gojq 无法解析的 JSON5。
+# - 它保留注释、无引号 key、尾逗号；-t 表示多行时保留尾逗号；
+# - 只收显式文件路径，不做目录扫描。
+JSON5FMT_ARGS=(-t)
+JSON5_TARGETS=(
+  ".github/renovate.json5"
+)
+JSON5_EXCLUDES=()
+
+# SQL：参数（-l 指定方言）、文件名匹配、目标、排除
+# 目标可以写目录（递归扫 *.sql）也可以写具体文件；本项目没有 SQL 快照，留空即跳过。
+SQLFMT_ARGS=(--fix -l sqlite)
+SQL_GLOB="*.sql"
+SQL_TARGETS=(
+  "internal/db"
+  "internal/datadb"
+)
+SQL_EXCLUDES=()
+
+# Markdown：参数、文件名匹配、排除（整仓按 MARKDOWN_GLOB 扫描）
+MARKDOWNFMT_ARGS=(-w)
+MARKDOWN_GLOB="*.md"
+MARKDOWN_EXCLUDES=(
+  '*/node_modules/*'
+  './.git/*'
+  './.codebuddy/*'
+  './.trae/*'
+)
+
+# Shell：shfmt 参数、文件名匹配、目标、排除
+# shfmt 收到目录时会自己递归“检测 shell 文件”（不是按后缀），可能扫到
+# node_modules/.bin 等外部脚本；脚本统一自己收集文件再交给 shfmt：
+# - 目录：递归扫描 SHELL_GLOB（*.sh），受 SHELL_EXCLUDES 约束；
+# - 文件：按显式路径直接格式化，不看后缀（fpkg/cmd 下都是无后缀脚本）。
+SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
+SHELL_GLOB="*.sh"
+SHELL_TARGETS=(
+  "cmd/frontend/"
+  "scripts/"
+  "fpkg/cmd/config_callback"
+  "fpkg/cmd/config_init"
+  "fpkg/cmd/install_callback"
+  "fpkg/cmd/install_init"
+  "fpkg/cmd/main"
+  "fpkg/cmd/uninstall_callback"
+  "fpkg/cmd/uninstall_init"
+  "fpkg/cmd/upgrade_callback"
+  "fpkg/cmd/upgrade_init"
+)
+SHELL_EXCLUDES=(
+  '*/node_modules/*'
+)
+
+# Dockerfile：文件名匹配、dockerfmt 参数、扫描目录、排除
+DOCKER_GLOB="Dockerfile*"
+DOCKERFMT_ARGS=(-w)
+DOCKER_DIRS=(
+  ".cnb"
+  ".github"
+)
+DOCKER_EXCLUDES=()
