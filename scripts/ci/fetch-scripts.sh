@@ -107,10 +107,12 @@ TARBALL_SOURCES='npm npmmirror tencent'
 # 新增脚本只要在这里加一行，业务仓库无需改动其它地方。
 manifest() {
   cat <<'EOF'
+scripts/get-build-time.sh
 scripts/ci/delete-release.sh
 scripts/ci/describe-artifact.sh
 scripts/ci/render-ci-notice.sh
 scripts/ci/goreleaser-config.sh
+scripts/ci/generate-sha256sums.sh
 EOF
 }
 
