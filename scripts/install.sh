@@ -23,6 +23,8 @@ set -eu
 
 REPO="${FNMUSIC_REPO:-https://cnb.cool/dtapp/fnmusic-sync}"
 BINARY="fnmusic-sync"
+# 产物文件名里的产品名前缀（与 .goreleaser.yaml / package-fpk.sh 一致）
+APP="FnMusicSync"
 CONFIG_DIR="/etc/${BINARY}"
 LOG_DIR="/var/log/${BINARY}"
 STATE_DIR="/var/lib/${BINARY}"
@@ -103,12 +105,23 @@ detect_package_info() {
   fi
 }
 
-# 拼接安装包文件名
+# tag -> 产物文件名里的版本号（去 v 前缀，与 .goreleaser.yaml / updater.VersionFromTag 同口径）
+version_from_tag() {
+  printf "%s" "${1#v}"
+}
+
+# tag -> 包文件名里的版本号（与 updater.PkgVersionFromTag 同口径：- 全部换成 .）
+pkg_version_from_tag() {
+  printf "%s" "$(version_from_tag "$1")" | tr '-' '.'
+}
+
+# 拼接安装包文件名（<APP>-<DebVersion>-linux-<arch>.deb，见 docs/goreleaser-packaging-spec.md §4.1）
 package_filename() {
   pkg_type="$1"
   pkg_arch="$2"
+  pkg_version="$3"
   case "$pkg_type" in
-    deb) printf "%s_%s.deb" "$BINARY" "$pkg_arch" ;;
+    deb) printf "%s-%s-linux-%s.deb" "$APP" "$pkg_version" "$pkg_arch" ;;
   esac
 }
 
@@ -138,7 +151,7 @@ download_and_install() {
     [ -n "$VERSION" ] || die "无法解析最新版本号，请用 --version vX.Y.Z 指定"
   fi
 
-  fileName=$(package_filename "$pkg_type" "$pkg_arch")
+  fileName=$(package_filename "$pkg_type" "$pkg_arch" "$(pkg_version_from_tag "$VERSION")")
   url="${REPO}/-/releases/download/${VERSION}/${fileName}"
 
   log ""

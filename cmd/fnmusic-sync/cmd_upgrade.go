@@ -38,12 +38,12 @@ func detectPackageManager() *pkgManager {
 	return nil
 }
 
-// packageFileName 根据包管理器类型和架构拼接安装包文件名。
-// deb: fnmusic-sync_{arch}.deb
-func (pm *pkgManager) packageFileName() string {
+// packageFileName 根据包管理器类型、包版本和架构拼接安装包文件名。
+// deb: FnMusicSync-<pkgversion>-linux-<arch>.deb（与 .goreleaser.yaml 的 file_name_template 一致）
+func (pm *pkgManager) packageFileName(pkgVersion string) string {
 	switch pm.name {
 	case "dpkg":
-		return fmt.Sprintf("%s_%s%s", buildinfo.BinaryName, pm.arch, pm.ext)
+		return fmt.Sprintf("%s-%s-linux-%s%s", updater.ArtifactName, pkgVersion, pm.arch, pm.ext)
 	}
 	return ""
 }
@@ -102,8 +102,8 @@ func doSelfUpgrade() error {
 		return nil
 	}
 
-	// 3. 拼接下载地址
-	fileName := pm.packageFileName()
+	// 3. 拼接下载地址（文件名带版本，与 goreleaser 产物名一致）
+	fileName := pm.packageFileName(updater.PkgVersionFromTag(latestTag))
 	downloadURL := updater.BuildDownloadURL(latestTag, fileName)
 
 	fmt.Printf("🚀 发现新版本: %s\n📥 正在拉取: %s\n", latestTag, downloadURL)

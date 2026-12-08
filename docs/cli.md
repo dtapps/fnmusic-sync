@@ -237,7 +237,7 @@ Option       = Restart=always, RestartSec=5, KillSignal=SIGTERM
       构建来源 github → api.github.com/repos/dtapps/fnmusic-sync/releases?per_page=20（取列表以读 prerelease/draft）
       构建来源 cnb（默认） → api.cnb.cool/dtapp/fnmusic-sync/-/releases?page=1&page_size=20
 ③ 版本比对（updater.HasUpdate）：tag 与当前版本不同即升级；当前版本是 dev 时强制升级
-④ 拼下载地址：<repo>/releases/download/<tag>/fnmusic-sync_<arch>.deb
+④ 拼下载地址：<repo>/releases/download/<tag>/FnMusicSync-<pkgversion>-linux-<arch>.deb（<pkgversion> = tag 去掉 v 后把 - 换成 .）
       下载优先走中转域名 dl-stats.dtapp.net（两个来源统一），失败自动回退原始地址
 ⑤ dpkg -i <临时文件>
 ⑥ 若服务在跑：nohup systemctl restart fnmusic-sync 异步重启（当前进程会被 SIGTERM 杀掉，所以必须脱离）

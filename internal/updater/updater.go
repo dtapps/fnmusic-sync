@@ -246,6 +246,29 @@ func fetchLatestTagCNB(client *http.Client) (string, error) {
 	return tag, nil
 }
 
+// ArtifactName 是发布产物文件名里的产品名前缀，与 .goreleaser.yaml / package-fpk.sh
+// 的命名模板保持一致（docs/goreleaser-packaging-spec.md §4）。
+const ArtifactName = "FnMusicSync"
+
+// VersionFromTag 把 release tag 归一化成产物文件名里的版本号（RawVersion）。
+//
+// 产物命名（.goreleaser.yaml 的 archives/nfpms、package-fpk.sh）用的是 tag 去掉
+// v 前缀后的形态：v0.1.32 -> 0.1.32，v0.1.32-rc.1 -> 0.1.32-rc.1。
+// 仓库 tag 偶尔会带 refs/tags/ 前缀（见 Makefile VERSION 注释），这里一并去掉。
+// 只去小写 v：Makefile 的 PKG_VERSION 与小写 v 口径一致，大写 V 的 tag 会原样保留。
+func VersionFromTag(tag string) string {
+	tag = strings.TrimPrefix(strings.TrimSpace(tag), "refs/tags/")
+	return strings.TrimPrefix(tag, "v")
+}
+
+// PkgVersionFromTag 把 tag 归一化成产物文件名里的版本串：RawVersion 的 - 全部换成 .，
+// v0.1.32-rc.1 -> 0.1.32.rc.1，v0.1.32-nightly.20261207 -> 0.1.32.nightly.20261207。
+// 与 Makefile 的 GORELEASER_LINUX_DEB_VERSION / GORELEASER_LINUX_FPK_VERSION 同一口径
+// （docs/goreleaser-packaging-spec.md §3.3），客户端拼错就是 404。
+func PkgVersionFromTag(tag string) string {
+	return strings.ReplaceAll(VersionFromTag(tag), "-", ".")
+}
+
 // BuildDownloadURL 根据构建来源、版本 tag 和文件名拼接下载地址。
 //
 // GitHub: https://github.com/{repo}/releases/download/{tag}/{file}

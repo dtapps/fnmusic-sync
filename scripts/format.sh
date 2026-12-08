@@ -289,12 +289,14 @@ fmt_yaml() {
     return 0
   fi
 
-  log "使用 ${TOOL_CMD[*]} 格式化 YAML（${#yaml_files[@]} 个文件）..."
+  log "YAML 格式化前：${TOOL_CMD[*]}，${#yaml_files[@]} 个文件"
+  snapshot_begin "${yaml_files[@]}" || true
   "${TOOL_CMD[@]}" ${yaml_args[@]+"${yaml_args[@]}"} ${YAMLFMT_ARGS[@]+"${YAMLFMT_ARGS[@]}"} "${yaml_files[@]}" || {
     printf '❌ %s 格式化失败\n' "$YAMLFMT_CMD" >&2
+    snapshot_discard
     return 1
   }
-  log "YAML 格式化完成（${TOOL_CMD[*]}）。"
+  snapshot_end "YAML" "${yaml_files[@]}"
 }
 
 fmt_markdown() {
@@ -303,23 +305,31 @@ fmt_markdown() {
     return 0
   fi
 
-  local f count=0
-  log "使用 ${TOOL_CMD[*]} 格式化 Markdown..."
+  local f
+  # 先按排除规则收集成列表，再一次格式化：这样才能在跑完后报出「变更了几个」。
+  local -a md_files=()
   while IFS= read -r -d '' f; do
     if is_excluded "$f" ${MARKDOWN_EXCLUDES[@]+"${MARKDOWN_EXCLUDES[@]}"}; then
       continue
     fi
-    "${TOOL_CMD[@]}" ${MARKDOWNFMT_ARGS[@]+"${MARKDOWNFMT_ARGS[@]}"} "$f" || {
-      printf '❌ %s 格式化失败: %s\n' "$MARKDOWNFMT_CMD" "$f" >&2
-      return 1
-    }
-    count=$((count + 1))
+    md_files+=("$f")
   done < <(find . -type f -name "$MARKDOWN_GLOB" -print0)
-  if [ "$count" -eq 0 ]; then
+
+  if [ "${#md_files[@]}" -eq 0 ]; then
     log "没有可格式化的 Markdown 文件，跳过。"
     return 0
   fi
-  log "Markdown 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
+
+  log "Markdown 格式化前：${TOOL_CMD[*]}，${#md_files[@]} 个文件"
+  snapshot_begin "${md_files[@]}" || true
+  for f in "${md_files[@]}"; do
+    "${TOOL_CMD[@]}" ${MARKDOWNFMT_ARGS[@]+"${MARKDOWNFMT_ARGS[@]}"} "$f" || {
+      printf '❌ %s 格式化失败: %s\n' "$MARKDOWNFMT_CMD" "$f" >&2
+      snapshot_discard
+      return 1
+    }
+  done
+  snapshot_end "Markdown" "${md_files[@]}"
 }
 
 fmt_shell() {
@@ -357,12 +367,14 @@ fmt_shell() {
     return 0
   fi
 
-  log "使用 ${TOOL_CMD[*]} 格式化 Shell（${#shell_files[@]} 个文件）..."
+  log "Shell 格式化前：${TOOL_CMD[*]}，${#shell_files[@]} 个文件"
+  snapshot_begin "${shell_files[@]}" || true
   "${TOOL_CMD[@]}" ${SHFMT_ARGS[@]+"${SHFMT_ARGS[@]}"} ${shell_files[@]+"${shell_files[@]}"} || {
     printf '❌ %s 格式化失败\n' "$SHFMT_CMD" >&2
+    snapshot_discard
     return 1
   }
-  log "Shell 格式化完成（${TOOL_CMD[*]}）。"
+  snapshot_end "Shell" "${shell_files[@]}"
 }
 
 fmt_docker() {
@@ -399,12 +411,14 @@ fmt_docker() {
     return 0
   fi
 
-  log "使用 ${TOOL_CMD[*]} 格式化 Dockerfile（${#docker_files[@]} 个文件）..."
+  log "Dockerfile 格式化前：${TOOL_CMD[*]}，${#docker_files[@]} 个文件"
+  snapshot_begin "${docker_files[@]}" || true
   "${TOOL_CMD[@]}" ${DOCKERFMT_ARGS[@]+"${DOCKERFMT_ARGS[@]}"} "${docker_files[@]}" || {
     printf '❌ %s 格式化失败\n' "$DOCKERFMT_CMD" >&2
+    snapshot_discard
     return 1
   }
-  log "Dockerfile 格式化完成（${TOOL_CMD[*]}）。"
+  snapshot_end "Dockerfile" "${docker_files[@]}"
 }
 
 fmt_json() {
@@ -414,7 +428,7 @@ fmt_json() {
     return 0
   fi
 
-  local f p tmp count=0
+  local f p tmp
   # 目录只扫 JSON_GLOB；显式文件直接加入，不看后缀（fpkg 的配置就是无后缀 JSON）。
   # 两种来源都会先过 JSON_EXCLUDES，所以排除项对显式文件同样生效。
   local -a json_files=()
@@ -437,38 +451,47 @@ fmt_json() {
     fi
   done
 
-  if [ "${#json_files[@]}" -eq 0 ]; then
-    log "没有可格式化的 JSON 文件，跳过。"
-    return 0
-  fi
-
-  log "使用 ${TOOL_CMD[*]} 格式化 JSON..."
+  # gojq 不认 JSON5 / JSONC，先剔出去：既不把解析不了的文件交给 gojq，
+  # 也让「格式化前 N 个文件」只统计真正参与格式化的文件。
+  local -a json_todo=()
   for f in ${json_files[@]+"${json_files[@]}"}; do
     case "$f" in
       *.json5 | *.jsonc)
         log "跳过 JSON5/JSONC 文件（gojq 不支持，请用 JSON5 步骤）: $f"
-        continue
+        ;;
+      *)
+        json_todo+=("$f")
         ;;
     esac
-    tmp="$(mktemp "${f}.XXXXXX")" || return 1
+  done
+
+  if [ "${#json_todo[@]}" -eq 0 ]; then
+    log "没有可格式化的 JSON 文件，跳过。"
+    return 0
+  fi
+
+  log "JSON 格式化前：${TOOL_CMD[*]}，${#json_todo[@]} 个文件"
+  snapshot_begin "${json_todo[@]}" || true
+  for f in "${json_todo[@]}"; do
+    tmp="$(mktemp "${f}.XXXXXX")" || {
+      snapshot_discard
+      return 1
+    }
     if ! "${TOOL_CMD[@]}" ${JSONFMT_ARGS[@]+"${JSONFMT_ARGS[@]}"} "$f" >"$tmp"; then
       printf '❌ %s 格式化失败: %s\n' "$JSONFMT_CMD" "$f" >&2
       rm -f "$tmp"
+      snapshot_discard
       return 1
     fi
     # mktemp 生成的文件是 600，写回而非 mv，避免改变原文件权限。
     if ! cat "$tmp" >"$f"; then
       printf '❌ 写回失败: %s（临时文件保留在 %s）\n' "$f" "$tmp" >&2
+      snapshot_discard
       return 1
     fi
     rm -f "$tmp"
-    count=$((count + 1))
   done
-  if [ "$count" -eq 0 ]; then
-    log "没有可格式化的 JSON 文件，跳过。"
-    return 0
-  fi
-  log "JSON 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
+  snapshot_end "JSON" "${json_todo[@]}"
 }
 
 fmt_json5() {
@@ -478,8 +501,10 @@ fmt_json5() {
     return 0
   fi
 
-  local f tmp count=0
-  log "使用 ${TOOL_CMD[*]} 格式化 JSON5..."
+  local f tmp
+  # 先过滤出真正要格式化的文件（非文件、被排除的都不算），再统一处理，
+  # 这样「格式化前 N 个文件」不会把跳过的目标算进去。
+  local -a json5_files=()
   for f in ${FILTERED[@]+"${FILTERED[@]}"}; do
     if [ ! -f "$f" ]; then
       log "跳过非文件的 JSON5 目标: $f"
@@ -489,25 +514,36 @@ fmt_json5() {
       log "跳过被排除的 JSON5 目标: $f"
       continue
     fi
+    json5_files+=("$f")
+  done
+
+  if [ "${#json5_files[@]}" -eq 0 ]; then
+    log "没有可格式化的 JSON5 文件，跳过。"
+    return 0
+  fi
+
+  log "JSON5 格式化前：${TOOL_CMD[*]}，${#json5_files[@]} 个文件"
+  snapshot_begin "${json5_files[@]}" || true
+  for f in "${json5_files[@]}"; do
     # jsonfmt 从 stdin 读、往 stdout 写；沿用 JSON 步骤的临时文件写回方式保权限。
-    tmp="$(mktemp "${f}.XXXXXX")" || return 1
+    tmp="$(mktemp "${f}.XXXXXX")" || {
+      snapshot_discard
+      return 1
+    }
     if ! "${TOOL_CMD[@]}" ${JSON5FMT_ARGS[@]+"${JSON5FMT_ARGS[@]}"} <"$f" >"$tmp"; then
       printf '❌ %s 格式化失败: %s\n' "$JSON5FMT_CMD" "$f" >&2
       rm -f "$tmp"
+      snapshot_discard
       return 1
     fi
     if ! cat "$tmp" >"$f"; then
       printf '❌ 写回失败: %s（临时文件保留在 %s）\n' "$f" "$tmp" >&2
+      snapshot_discard
       return 1
     fi
     rm -f "$tmp"
-    count=$((count + 1))
   done
-  if [ "$count" -eq 0 ]; then
-    log "没有可格式化的 JSON5 文件，跳过。"
-    return 0
-  fi
-  log "JSON5 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
+  snapshot_end "JSON5" "${json5_files[@]}"
 }
 
 fmt_sql() {
@@ -517,7 +553,7 @@ fmt_sql() {
     return 0
   fi
 
-  local dir f count=0
+  local dir f
   # 目录递归收集，显式文件直接取用，两者都会先过 SQL_EXCLUDES。
   local -a sql_files=()
   for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
@@ -539,18 +575,21 @@ fmt_sql() {
     fi
   done
 
-  log "使用 ${TOOL_CMD[*]} 格式化 SQL（${#sql_files[@]} 个文件）..."
-  for f in ${sql_files[@]+"${sql_files[@]}"}; do
+  if [ "${#sql_files[@]}" -eq 0 ]; then
+    log "没有可格式化的 SQL 文件，跳过。"
+    return 0
+  fi
+
+  log "SQL 格式化前：${TOOL_CMD[*]}，${#sql_files[@]} 个文件"
+  snapshot_begin "${sql_files[@]}" || true
+  for f in "${sql_files[@]}"; do
     "${TOOL_CMD[@]}" ${SQLFMT_ARGS[@]+"${SQLFMT_ARGS[@]}"} "$f" || {
       printf '❌ %s 格式化失败: %s\n' "${SQLFMT_CMD}" "$f" >&2
+      snapshot_discard
       return 1
     }
-    count=$((count + 1))
   done
-  if [ "$count" -eq 0 ]; then
-    log "没有可格式化的 SQL 文件，跳过。"
-  fi
-  log "SQL 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
+  snapshot_end "SQL" "${sql_files[@]}"
 }
 
 main() {

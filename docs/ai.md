@@ -1177,7 +1177,7 @@ curl -fsSL <仓库>/-/git/raw/main/scripts/install.sh | sudo sh
 ```text
 升级绝不覆盖 config.yaml（内含 token）
 卸载前停止服务并还原官方 socket
-平台探测与 Release 附件名一致：fnmusic-sync-<os>-<arch>.tar.gz
+平台探测与 Release 附件名一致：FnMusicSync-<version>-linux-<arch>.tar.gz（<version> = tag 去掉 v）
 服务安装调用二进制自身：fnmusic-sync service install（kardianos/service）
 ```
 

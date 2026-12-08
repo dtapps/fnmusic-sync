@@ -1,14 +1,13 @@
 #!/bin/sh
-# __BINARY_NAME__ 安装后脚本 (postinstall)
-# 由 nfpm 在 deb 安装后自动执行
-# 注：本脚本中的 __BINARY_NAME__ 由 Makefile 打包时替换为真实二进制名
+# fnmusic-sync 安装后脚本 (postinstall)
+# 由 nfpm 在 deb 安装后自动执行（.goreleaser.yaml 的 nfpms.scripts 直接引用本文件）
 set -e
 
-BINARY="/usr/bin/__BINARY_NAME__"
-ETC_DIR="/etc/__BINARY_NAME__"
-LOG_DIR="/var/log/__BINARY_NAME__"
-DAT_DIR="/var/lib/__BINARY_NAME__"
-NAME="__BINARY_NAME__"
+BINARY="/usr/bin/fnmusic-sync"
+ETC_DIR="/etc/fnmusic-sync"
+LOG_DIR="/var/log/fnmusic-sync"
+DAT_DIR="/var/lib/fnmusic-sync"
+NAME="fnmusic-sync"
 
 # 创建配置 / 日志 / 状态目录（若包未通过 contents 创建）
 for d in "$ETC_DIR" "$LOG_DIR" "$DAT_DIR"; do

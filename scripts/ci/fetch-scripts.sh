@@ -115,6 +115,8 @@ scripts/ci/describe-artifact.sh
 scripts/ci/render-ci-notice.sh
 scripts/ci/goreleaser-config.sh
 scripts/ci/generate-sha256sums.sh
+scripts/ci/generate-build-time.sh
+scripts/ci/generate-git-commit.sh
 EOF
 }
 

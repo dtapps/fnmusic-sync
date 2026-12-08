@@ -1242,9 +1242,9 @@ func (s *Server) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 拼接 fpk 下载地址并下载
+	// 2. 拼接 fpk 下载地址并下载（文件名带版本，与 package-fpk.sh 产物名一致）
 	arch := runtime.GOARCH
-	fileName := fmt.Sprintf("%s-%s.fpk", buildinfo.BinaryName, arch)
+	fileName := fmt.Sprintf("%s-%s-linux-%s.fpk", updater.ArtifactName, updater.PkgVersionFromTag(latestTag), arch)
 	downloadURL := updater.BuildDownloadURL(latestTag, fileName)
 
 	// 3. 下载 fpk 到临时目录

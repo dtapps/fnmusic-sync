@@ -14,7 +14,7 @@
 | Node       | 25.9.0                     | `cmd/frontend/.nvmrc`                                                            |
 | pnpm       | 12.15.0                    | `cmd/frontend/package.json` 的 `packageManager`                                  |
 | sqlc       | v1.31.1                    | `internal/db/db.go` 头部的 `sqlc v1.31.1`；换版本会污染生成文件 diff             |
-| goreleaser | v2.20.2                    | `Makefile` 的 `GORELEASER_VERSION`，缺失时由 `goreleaser-install` 自动安装       |
+| goreleaser | v2.20.2                    | `goreleaser --version`；不在 `tool-deps` 里，手工安装（见下）                    |
 | fnpack     | 1.3.4+（仅 fpk 打包/签名） | `scripts/goreleaser/package-fpk.sh` 会检查 `fnpack build --help` 是否含 `--cert` |
 
 Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只在打 fpk 时需要，缺失时可设 `GORELEASER_SKIP_FPK=1` 跳过。
@@ -23,10 +23,10 @@ Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只
 
 仓库里没有任何 `tools.go` 或 `go:generate` 清单，工具只有两条来源：
 
-| 来源                             | 覆盖的工具                                                                       | 版本策略                                        |
-|----------------------------------|----------------------------------------------------------------------------------|-------------------------------------------------|
-| `make tool-deps`（`Makefile`）   | sqlc、golangci-lint、govulncheck、gojq、yamlfmt、shfmt、sql-formatter、dockerfmt | 全部 `@latest`，不锁版本                        |
-| 手工 `go install` / 系统包管理器 | markdownfmt、fnpack、goreleaser                                                  | 自行决定（goreleaser 由 `make` 按固定版本安装） |
+| 来源                             | 覆盖的工具                                                                       | 版本策略                 |
+|----------------------------------|----------------------------------------------------------------------------------|--------------------------|
+| `make tool-deps`（`Makefile`）   | sqlc、golangci-lint、govulncheck、gojq、yamlfmt、shfmt、sql-formatter、dockerfmt | 全部 `@latest`，不锁版本 |
+| 手工 `go install` / 系统包管理器 | markdownfmt、fnpack、goreleaser                                                  | 自行决定                 |
 
 `make tool-deps` 的实际安装清单（逐条对应 `Makefile` 的 `tool-deps` 目标）：
 
@@ -50,13 +50,13 @@ Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只
    ~/go/bin/markdownfmt -w docs/development.md
    ```
 
-2. **`fnpack` 与 `goreleaser` 也不在 `tool-deps` 里。** `fnpack` 决定 fpk 能不能打、能不能签名（脚本只认支持 `--cert` 的 1.3.4+）；`goreleaser` 缺失时 `make goreleaser-*` 会按 `GORELEASER_VERSION` 自动 `go install`。
+2. **`fnpack` 与 `goreleaser` 也不在 `tool-deps` 里。** `fnpack` 决定 fpk 能不能打、能不能签名（脚本只认支持 `--cert` 的 1.3.4+）；`goreleaser` 缺失时 `make goreleaser-check` 等目标直接报错，先手工安装。
 
 3. **`tool-deps` 用 `@latest`，会和仓库里记录的版本漂移。** 本地 `golangci-lint` 比生成代码/配置更新时会多出一批告警；`sqlc` 同理——生成文件头写着 `sqlc v1.31.1`，用更新版本重新 `make sqlc` 会把这行改掉，产出与仓库现有生成代码不一致的 diff。
 
 ## Make 目标参考
 
-`Makefile` 顶部集中定义了几个全局变量，读目标之前先知道它们：`VERSION`（`git describe --tags --always --dirty`，剥掉 `refs/tags/` 前缀）、`PKG_VERSION`（去掉 `v` 前缀，进 deb/fpk 元数据）、`REPO_SOURCE`（默认 `cnb`）、`GORELEASER_VERSION`（固定版本）。
+`Makefile` 顶部集中定义了几个全局变量，读目标之前先知道它们：`VERSION`（`git describe --tags --always --dirty`，剥掉 `refs/tags/` 前缀）、`REPO_SOURCE`（默认 `cnb`）、`APP_NAME` / `FPK_ARTIFACT_PREFIX`（fpk 打包的包内二进制名与产物前缀）。deb / apk / pkg.tar.zst 的各格式版本变量集中在版本变量块（`GORELEASER_LINUX_*_VERSION`），经 `GORELEASER_ENV` 注入 goreleaser 与 `scripts/goreleaser/package-fpk.sh`。
 
 | 目标                                | 做什么                                                                                                 | 产物                                                                                                   | 依赖                                                                     |
 |-------------------------------------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
@@ -70,16 +70,11 @@ Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只
 | `dev`                               | 只打印双终端启动说明，不启动任何进程                                                                   | 无                                                                                                     | 无                                                                       |
 | `dev-server`                        | `go run ./cmd/devserver`，监听 `:8080`                                                                 | `tests/configs/config.yaml`、`tests/configs/state.db`、`tests/logs/`                                   | `cmd/devserver/main.go` 存在（见下文）                                   |
 | `dev-frontend`                      | `cd cmd/frontend && pnpm dev`，Vite `:5173`，把 `/app/fnmusic-sync/api` 代理到 `:8080`                 | 无（内存热更新）                                                                                       | `pnpm install`                                                           |
-| `build-frontend`                    | `sed` 把 `PKG_VERSION` 写进 `cmd/frontend/package.json`，再 `pnpm build`                               | `internal/webui/www/app.js`、`app.css`、`chunks/`、`images/`                                           | pnpm                                                                     |
-| `goreleaser-install`                | 按 `GORELEASER_VERSION` 安装 goreleaser（已存在则跳过）                                                | `$(go env GOPATH)/bin/goreleaser`                                                                      | Go、网络                                                                 |
-| `goreleaser-check`                  | `goreleaser check` 校验配置                                                                            | —                                                                                                      | `goreleaser-install`                                                     |
-| `goreleaser-prepare`                | `backup-version` → `build-frontend` → `restore-version` → 生成 `.nfpm-scripts/`                        | 前端产物、安装/卸载脚本                                                                                | Go、pnpm                                                                 |
-| `goreleaser-snapshot`               | 快照构建（无需 tag）+ 调 `package-fpk.sh` 打 fpk                                                       | `dist/` 下 tar.gz / deb / fpk                                                                          | goreleaser、fnpack                                                       |
-| `goreleaser-release`                | 按 tag 构建 + 打 fpk（CI 需传 `GORELEASER_CURRENT_TAG`，否则当前提交必须有 tag）                       | `dist/` 下 tar.gz / deb / fpk                                                                          | goreleaser、fnpack                                                       |
-| `goreleaser-linux-release`          | 从原配置筛选 Linux amd64/arm64 构建 + 打 fpk                                                           | `dist/` 下 Linux tar.gz / deb / fpk                                                                    | goreleaser、fnpack                                                       |
-| `goreleaser-non-linux-release`      | 从原配置筛选 Darwin/Windows amd64/arm64 构建，跳过 nFPM 与 FPK 打包                                    | `dist/` 下匹配的 tar.gz，无 deb/fpk 成品                                                               | goreleaser                                                               |
-| `goreleaser-linux-arm64-release`    | 从原配置筛选 Linux arm64 构建 + 打对应架构 fpk                                                         | `dist/` 下 Linux arm64 tar.gz / deb / fpk                                                              | goreleaser、fnpack                                                       |
-| `goreleaser-linux-amd64-release`    | 从原配置筛选 Linux amd64 构建 + 打对应架构 fpk                                                         | `dist/` 下 Linux amd64 tar.gz / deb / fpk                                                              | goreleaser、fnpack                                                       |
+| `build-frontend`                    | `sed` 把 `GORELEASER_RAW_VERSION` 写进 `cmd/frontend/package.json`，再 `pnpm build`                    | `internal/webui/www/app.js`、`app.css`、`chunks/`、`images/`                                           | pnpm                                                                     |
+| `goreleaser-check`                  | `goreleaser check` 校验配置                                                                            | —                                                                                                      | `goreleaser`                                                             |
+| `goreleaser-prepare`                | `backup-version` → `build-frontend` → `restore-version`                                                | 前端产物                                                                                               | Go、pnpm                                                                 |
+| `goreleaser-snapshot`               | 快照构建（无需 tag）+ 调 `package-fpk.sh` 打 fpk                                                       | `dist/` 下构建产物（`CI=true` 出 deb / fpk，本地只编当前平台）                                         | goreleaser、fnpack                                                       |
+| `goreleaser-release`                | 按 tag 构建 + 打 fpk（CI 需传 `VERSION` 或 `GORELEASER_CURRENT_TAG`）                                  | `dist/` 下 deb / fpk + SHA256SUMS                                                                      | goreleaser、fnpack                                                       |
 | `format`                            | 顺序执行 8 个 `format-*`：go、frontend、yaml、json、markdown、shell、sql、docker                       | 就地改写源文件                                                                                         | gofmt、pnpm、gojq、yamlfmt、markdownfmt、shfmt、sql-formatter、dockerfmt |
 | `check`                             | `check-node` + `check-go`                                                                              | 无（只检查，不产出安装包）                                                                             | 全部格式化/lint 工具 + pnpm                                              |
 | `check-node`                        | 前端：同步依赖 → audit → outdated → `pnpm run lint`（tsc + oxlint）→ knip 未使用依赖 → `vitest run`    | 无                                                                                                     | pnpm                                                                     |
@@ -90,7 +85,7 @@ Node 与 pnpm 以 `cmd/frontend/.nvmrc` 和 `packageManager` 为准；fnpack 只
 | `sync` / `sync-cnb` / `sync-github` | 多远程 `fetch` + `merge --ff-only`                                                                     | —                                                                                                      | 配好 `origin` / `github` remote                                          |
 | `push` / `push-force`               | 依次推 `origin`、`gitee`、`gitcode`、`github`、`gitlab`                                                | —                                                                                                      | 上述 remote 全部存在                                                     |
 
-四个 `goreleaser-*-release` 目标只筛选 `.goreleaser.yaml` 中显式声明的 `goos/goarch`；任一 build 缺少字段或没有匹配平台时会报错，不会自动补充平台。
+`goreleaser-snapshot` / `goreleaser-release` 都会先跑 goreleaser 构建、再调 `scripts/goreleaser/package-fpk.sh` 补 fpk 并追加 `SHA256SUMS`；UPX 压缩默认开启（`GORELEASER_UPX_LINUX_ENABLED=false` 关闭），快照目标与 nightly 版本自动用最快档位（spec §8.2）。
 
 `format` 的覆盖面有明确边界，别以为跑完就万事大吉：
 

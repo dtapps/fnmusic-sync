@@ -1,9 +1,29 @@
 #!/bin/sh
-# 用 GoReleaser 产出的 fpk 变体二进制打包 fnOS fpk。
-# 由 Makefile 的 GoReleaser 打包目标在 goreleaser 结束后调用；默认双架构，可传 amd64/arm64。
-# 需要 fnpack；没有时可用 GORELEASER_SKIP_FPK=1 显式跳过。
-# 签名材料来自 FNPACK_DEVELOPER_KEY/CRT（PEM 内容）或 FNPACK_DEVELOPER_KEY_FILE/CRT_FILE（本地路径）；
-# FNPACK_REQUIRE_SIGN=1 时缺材料直接失败，避免把未签名包当成上架包。
+# 通用 fpk 打包脚本：把 GoReleaser 产出的 fpk 变体二进制打成 fnOS fpk。
+#
+# 放置位置：<repo>/scripts/goreleaser/package-fpk.sh（ROOT_DIR 优先用 git 根目录，非 git 时回退上一级目录）。
+# 调用方式：由 Makefile 在 goreleaser 结束后调用，默认双架构，可传 amd64/arm64：
+#   $(GORELEASER_ENV) APP_NAME=<APP> sh scripts/goreleaser/package-fpk.sh [amd64] [arm64]
+#
+# 前置条件：
+#   - 已安装 fnpack（签名需 1.3.4+）
+#   - GoReleaser 已产出 fpk 变体二进制：dist/<APP>-fpk_linux_<arch>*/<APP>-fpk
+#   - <FPKG_DIR>/manifest 已存在，内含 __VERSION__ / __CHANGELOG__ 占位符
+#   - <FPKG_DIR> 下为 fnpack 工程目录（脚本会把二进制拷到 <FPKG_DIR>/app/<APP>）
+#
+# 必填：
+#   APP_NAME              应用名；同时作为包内二进制名与产物前缀默认值
+# 可选：
+#   FPK_ARTIFACT_PREFIX   产物文件名前缀，默认 = APP_NAME
+#   FPK_BUILD_ID          GoReleaser build id，默认 = <APP_NAME>-fpk
+#   FPK_BINARY_NAME       GoReleaser 产出的二进制名，默认 = <APP_NAME>-fpk
+#   FPKG_DIR              fnpack 工程目录，默认 fpkg
+#   DIST_DIR              GoReleaser 产物目录，默认 dist
+#   GORELEASER_SKIP_FPK=1 显式跳过 fpk 打包
+#   CHANGELOG             自定义更新内容；缺省按 git log 生成
+#   RAW_VERSION / LINUX_FPK_VERSION  由 Makefile 的 GORELEASER_ENV 注入
+#   FNPACK_DEVELOPER_KEY/CRT（PEM 内容）或 FNPACK_DEVELOPER_KEY_FILE/CRT_FILE（本地路径）
+#   FNPACK_REQUIRE_SIGN=1 时缺签名材料直接失败
 set -eu
 
 die() {
@@ -11,8 +31,17 @@ die() {
   exit 1
 }
 
-# fnpack 1.3.4 只接受 x.y.z[-整数]；本项目的 -rc.1/-beta.1/-alpha.1/-nightly.日期
-# 必须转换成合法版本。渠道用不同整数段，避免不同渠道的同序号撞成同一个 fpk 版本。
+APP_NAME="${APP_NAME:-}"
+[ -n "$APP_NAME" ] || die "缺少 APP_NAME（应用名）"
+
+FPK_ARTIFACT_PREFIX="${FPK_ARTIFACT_PREFIX:-$APP_NAME}"
+FPK_BUILD_ID="${FPK_BUILD_ID:-${APP_NAME}-fpk}"
+FPK_BINARY_NAME="${FPK_BINARY_NAME:-${APP_NAME}-fpk}"
+FPKG_DIR="${FPKG_DIR:-fpkg}"
+DIST_DIR="${DIST_DIR:-dist}"
+
+# fnpack 只接受 x.y.z[-整数]；把 -rc.1/-beta.1/-alpha.1/-nightly.日期 转成合法版本。
+# 渠道用不同整数段，避免不同渠道同序号撞成同一个 fpk 版本。
 fnpack_compat_version() {
   raw="$1"
   seq=""
@@ -75,9 +104,14 @@ fnpack_compat_version() {
   printf '%s-%s\n' "$base" "$((offset + seq))"
 }
 
-DIST_DIR="${DIST_DIR:-dist}"
-ROOT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-cd "$ROOT_DIR"
+# ROOT_DIR 以脚本自身位置为准（放 script 目录上一级），与调用时的 cwd 无关：
+# 优先用脚本所在目录的 git 根，非 git 仓库时回退到脚本上一级目录。
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if ROOT_DIR=$(cd "$script_dir" && git rev-parse --show-toplevel 2>/dev/null); then
+  cd "$ROOT_DIR"
+else
+  cd "$(CDPATH='' cd -- "$script_dir/.." && pwd)"
+fi
 
 if [ "${GORELEASER_SKIP_FPK:-}" = "1" ]; then
   echo "[fpk] GORELEASER_SKIP_FPK=1，跳过 fpk 打包"
@@ -101,39 +135,43 @@ if ! command -v fnpack >/dev/null 2>&1; then
   echo "❌ 未找到 fnpack，无法生成 fpk；安装 fnpack 或设置 GORELEASER_SKIP_FPK=1" >&2
   exit 1
 fi
+[ -f "$FPKG_DIR/manifest" ] || die "缺少 $FPKG_DIR/manifest（fnpack 工程目录不完整）"
 
-# fnpack 1.3.4 默认要求已导入证书；无签名材料时必须显式 --nosign。
+# fnpack 默认要求已导入证书；无签名材料时必须显式 --nosign。
 fnpack_build_help=$(fnpack build --help 2>&1 || true)
 case "$fnpack_build_help" in
   *--nosign*) nosign_supported=1 ;;
   *) nosign_supported=0 ;;
 esac
 
-# 版本与 Makefile 同口径：去掉 v 前缀（make 调用时会直接传 PKG_VERSION）
+# 版本只来自 Makefile 的 GORELEASER_ENV（RAW_VERSION = 去 v 的 RawVersion）。
+# 缺变量直接失败，不在脚本里用 git describe 另算一份，避免与 Makefile 的定义分叉。
 tag="${GORELEASER_CURRENT_TAG:-}"
-version="${PKG_VERSION:-}"
+version="${RAW_VERSION:-}"
 if [ -z "$version" ]; then
-  [ -n "$tag" ] || tag=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+  [ -n "$tag" ] || die "缺少 RAW_VERSION（由 Makefile 的 GORELEASER_ENV 注入）或 GORELEASER_CURRENT_TAG"
   version=$(printf '%s' "$tag" | sed 's|^refs/tags/||; s|^v||')
 fi
-# resolve-prev-tag.sh 要的是 tag 形态（vX.Y.Z[-渠道.N]）
 tag=$(printf '%s' "${tag:-v${version}}" | sed 's|^refs/tags/||')
 
-# 更新内容：同渠道的上一个版本 → HEAD 的提交摘要。
-# 基准必须走 resolve-prev-tag.sh，与 Release 正文 / 发版公告保持同一口径：
-# git describe 不区分渠道，发正式版会把刚发的 rc 当基准，也可能被无关 tag 带偏。
+# 时间戳版（v20260101123456）没有 x.y.z 段，fnpack manifest 只认 x.y.z[-整数]：
+# 该形态不出 fpk（spec §3.3），直接跳过，不算失败。
+if printf '%s' "$version" | grep -Eq '^[0-9]{14}$'; then
+  echo "[fpk] 时间戳版本 $version 生成不了 fnpack manifest（只认 x.y.z[-整数]），跳过 fpk"
+  exit 0
+fi
+
+# 文件名里的包版本：由 Makefile 的 LINUX_FPK_VERSION 统一给出（rc/beta/alpha/nightly
+# 一律把 - 换成 .）；单独执行本脚本时按同一规则兜底。
+pkg_version="${LINUX_FPK_VERSION:-}"
+if [ -z "$pkg_version" ]; then
+  pkg_version=$(printf '%s' "$version" | tr '-' '.')
+fi
+
+# 更新内容：默认取最近一个可达 tag 到 HEAD 的提交摘要；可用 CHANGELOG 覆盖。
 changelog="${CHANGELOG:-}"
 if [ -z "$changelog" ]; then
-  prev_tag=""
-  if printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha|nightly)(\.[0-9]+)?)?$'; then
-    prev_tag=$(sh scripts/ci/resolve-prev-tag.sh "$tag") || {
-      echo "❌ 解析上一个版本 tag 失败（$tag）" >&2
-      exit 1
-    }
-  else
-    # 快照 / dev 等非发布版本没有渠道口径，退回最近可达 tag
-    prev_tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
-  fi
+  prev_tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
   if [ -n "$prev_tag" ]; then
     changelog=$(git log --oneline --no-decorate "$prev_tag"..HEAD 2>/dev/null || true)
   else
@@ -141,16 +179,17 @@ if [ -z "$changelog" ]; then
   fi
   changelog=$(printf '%s' "$changelog" | head -20 | sed 's/^[a-f0-9]* //' | tr '\n' ';' | sed 's/;$/./')
 fi
+
 # fnpack 的 manifest 版本比 Release/tag 更严格，只在这里做兼容转换，不改外部版本号。
 fpk_version=$(fnpack_compat_version "$version")
 if ! printf '%s' "$fpk_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$'; then
   die "fpk manifest 版本 $fpk_version 不符合 fnpack 要求（x.y.z[-整数]）"
 fi
 if [ "$fpk_version" != "$version" ]; then
-  echo "[fpk] manifest 版本：$version → ${fpk_version}（fnpack 1.3.4 只接受 x.y.z[-整数]）"
+  echo "[fpk] manifest 版本：$version → ${fpk_version}（fnpack 只接受 x.y.z[-整数]）"
 fi
 
-# sed 替换串里的 \ & | 需要转义（提交标题里可能出现）
+# sed 替换串里的 \ & | 需要转义（提交标题里可能出现）。
 version_escaped=$(printf '%s' "$fpk_version" | sed -e 's/\\/\\\\/g' -e 's/&/\\&/g' -e 's/|/\\|/g')
 changelog_escaped=$(printf '%s' "$changelog" | sed -e 's/\\/\\\\/g' -e 's/&/\\&/g' -e 's/|/\\|/g')
 
@@ -174,7 +213,7 @@ prepare_signing() {
   crt_content="${FNPACK_DEVELOPER_CRT:-}"
 
   if [ -z "$key_file" ] && [ -n "$key_content" ]; then
-    sign_dir=$(mktemp -d "${TMPDIR:-/tmp}/fnmusic-sync-sign.XXXXXX")
+    sign_dir=$(mktemp -d "${TMPDIR:-/tmp}/fpk-sign.XXXXXX")
     key_file="$sign_dir/developer.key"
     (
       umask 077
@@ -182,7 +221,7 @@ prepare_signing() {
     )
   fi
   if [ -z "$crt_file" ] && [ -n "$crt_content" ]; then
-    [ -n "$sign_dir" ] || sign_dir=$(mktemp -d "${TMPDIR:-/tmp}/fnmusic-sync-sign.XXXXXX")
+    [ -n "$sign_dir" ] || sign_dir=$(mktemp -d "${TMPDIR:-/tmp}/fpk-sign.XXXXXX")
     crt_file="$sign_dir/developer.crt"
     (
       umask 077
@@ -209,7 +248,7 @@ prepare_signing() {
   sign_key=$(abspath "$key_file")
   sign_crt=$(abspath "$crt_file")
   sign_enabled=1
-  echo "[fpk] 已配置开发者证书签名（证书：$sign_crt）"
+  echo "[fpk] 已配置开发者证书签名（证书：${sign_crt}）"
 }
 
 verify_signature() {
@@ -218,61 +257,61 @@ verify_signature() {
     || die "签名包缺少 META-INF/developer.crt：$1"
 }
 
-manifest_backup=$(mktemp "${TMPDIR:-/tmp}/fnmusic-sync-manifest.XXXXXX")
-work_dir=""
+# 先备份真实 manifest 再设 trap，避免 prepare_signing 失败时用空备份覆盖原文件。
+manifest_backup=$(mktemp "${TMPDIR:-/tmp}/fpk-manifest.XXXXXX")
+cp "$FPKG_DIR/manifest" "$manifest_backup"
 cleanup() {
-  if [ -n "$work_dir" ]; then
-    rm -rf "$work_dir"
-  fi
   if [ -n "$sign_dir" ]; then
     rm -rf "$sign_dir"
   fi
-  rm -f fpkg/app/fnmusic-sync
-  cp "$manifest_backup" fpkg/manifest
+  rm -f "$FPKG_DIR/app/$APP_NAME"
+  cp "$manifest_backup" "$FPKG_DIR/manifest" 2>/dev/null || true
   rm -f "$manifest_backup"
 }
 trap cleanup EXIT INT TERM
 
 prepare_signing
 
-cp fpkg/manifest "$manifest_backup"
 sed -e "s|__VERSION__|$version_escaped|g" -e "s|__CHANGELOG__|$changelog_escaped|g" \
-  "$manifest_backup" >fpkg/manifest.tmp
-mv fpkg/manifest.tmp fpkg/manifest
+  "$manifest_backup" >"$FPKG_DIR/manifest.tmp"
+mv "$FPKG_DIR/manifest.tmp" "$FPKG_DIR/manifest"
 
 for arch in "$@"; do
-  archive="$DIST_DIR/fnmusic-sync-fpk-linux-$arch.tar.gz"
-  if [ ! -f "$archive" ]; then
-    echo "❌ 缺少 $archive（goreleaser 构建未产出？）" >&2
+  # 打包输入是 goreleaser 的 fpk 变体二进制；用 glob 定位，容忍 goreleaser 自行加的 v1/v8.0 后缀。
+  bin=""
+  for candidate in "$DIST_DIR/${FPK_BUILD_ID}_linux_${arch}"*/"$FPK_BINARY_NAME"; do
+    if [ -f "$candidate" ]; then
+      bin="$candidate"
+      break
+    fi
+  done
+  if [ -z "$bin" ]; then
+    echo "❌ 缺少 $DIST_DIR/${FPK_BUILD_ID}_linux_${arch}*/${FPK_BINARY_NAME}（goreleaser 构建未产出？）" >&2
     exit 1
   fi
 
-  work_dir=$(mktemp -d "${TMPDIR:-/tmp}/fnmusic-sync-fpk-$arch.XXXXXX")
-  tar -xzf "$archive" -C "$work_dir"
-
-  mkdir -p fpkg/app
-  cp "$work_dir/fnmusic-sync-fpk" fpkg/app/fnmusic-sync
-  chmod 0755 fpkg/app/fnmusic-sync
+  mkdir -p "$FPKG_DIR/app"
+  cp "$bin" "$FPKG_DIR/app/$APP_NAME"
+  chmod 0755 "$FPKG_DIR/app/$APP_NAME"
 
   if [ "$sign_enabled" -eq 1 ]; then
-    (cd fpkg && fnpack build --key "$sign_key" --cert "$sign_crt")
+    (cd "$FPKG_DIR" && fnpack build --key "$sign_key" --cert "$sign_crt")
   elif [ "$nosign_supported" -eq 1 ]; then
-    (cd fpkg && fnpack build --nosign)
+    (cd "$FPKG_DIR" && fnpack build --nosign)
   else
-    (cd fpkg && fnpack build)
+    (cd "$FPKG_DIR" && fnpack build)
   fi
-  mv fpkg/fnmusic-sync.fpk "$DIST_DIR/fnmusic-sync-$arch.fpk"
-  verify_signature "$DIST_DIR/fnmusic-sync-$arch.fpk"
-  echo "✓ 已生成 $DIST_DIR/fnmusic-sync-$arch.fpk"
-
-  rm -rf "$work_dir"
-  work_dir=""
+  # 成品名：<APP>-<FpkVersion>-linux-<arch>.fpk（spec §4.1），与客户端拼的下载名一致。
+  fpk_out="$DIST_DIR/$FPK_ARTIFACT_PREFIX-$pkg_version-linux-$arch.fpk"
+  mv "$FPKG_DIR/$APP_NAME.fpk" "$fpk_out"
+  verify_signature "$fpk_out"
+  echo "✓ 已生成 $fpk_out"
 done
 
-# GoReleaser 的 checksum 只算 tar.gz/deb（见 .goreleaser.yaml），fpk 在这里才产出，补进去。
+# GoReleaser 的 checksum 只算 deb；fpk 在这里才产出，补进同一份 SHA256SUMS。
 sums="$DIST_DIR/SHA256SUMS"
 [ -s "$sums" ] || {
-  echo "❌ 缺少 $sums（goreleaser checksum 未生成？）" >&2
+  echo "❌ 缺少 ${sums}（goreleaser checksum 未生成？）" >&2
   exit 1
 }
 
@@ -285,9 +324,9 @@ hash_file() {
 }
 
 for arch in "$@"; do
-  (cd "$DIST_DIR" && hash_file "fnmusic-sync-$arch.fpk") >>"$sums"
+  (cd "$DIST_DIR" && hash_file "$FPK_ARTIFACT_PREFIX-$pkg_version-linux-$arch.fpk") >>"$sums"
 done
-# 与 GoReleaser 的 checksum 一样按文件名排序，保证输出稳定
+# 与 GoReleaser 的 checksum 一样按文件名排序，保证输出稳定。
 LC_ALL=C sort -k2,2 "$sums" -o "$sums"
 
 echo "✓ 已将 fpk 追加到 $sums"

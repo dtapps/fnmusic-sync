@@ -106,14 +106,11 @@
     - name: 安装全部前端依赖
       script: make deps-node
 
-    # tag / version 落到构建入口：
-    #   INTERIOR_TAG     → VERSION / GORELEASER_CURRENT_TAG（Git Tag 形态，带 v）
-    #   INTERIOR_VERSION → make 命令行的 PKG_VERSION（包元数据与前端 package.json，不带 v）
-    # version_base / version_pkg / channel 不塞给打包器，而是在后续
-    # 「校验包版本口径」stage 里消费。
-    - name: 打包 Linux 产物（tar.gz/deb/fpk）
+    # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
+    # VERSION_BASE / VERSION_PKG / VERSION_CHANNEL 在下方校验 stage 里消费。
+    - name: 打包 Linux 产物（deb/fpk）
       script: VERSION=${INTERIOR_TAG} GORELEASER_CURRENT_TAG=${INTERIOR_TAG} REPO_SOURCE=cnb CNB_TOKEN="$UPDATE_TOKEN" make
-        goreleaser-release PKG_VERSION=${INTERIOR_VERSION}
+        goreleaser-release
 
     # version_pkg / version_base 的落地点核对：
     #   deb 用 ~ 排序版本（1.2.3~rc.1），保证 rc 不会比同版本正式版「更新」；
@@ -156,20 +153,6 @@
           echo "✓ ${fpk##*/} manifest version=${fpk_version}（base=${VERSION_BASE}, channel=${VERSION_CHANNEL}）"
         done
         echo "✓ ${deb##*/} Version=${deb_version}（version_pkg=${VERSION_PKG}）"
-
-    # 校验文件由 GoReleaser 生成 tar.gz/deb 部分，package-fpk.sh 在打完 fpk 后追加。
-    # 正文的「校验」一节只在 dist/SHA256SUMS 存在时才写，这里再兜底确认各类包都在。
-    - name: 校验校验文件
-      script: |
-        set -eu
-        test -s dist/SHA256SUMS
-        for f in dist/*.deb dist/*.fpk dist/fnmusic-sync-linux-*.tar.gz; do
-          grep -qF "  ${f##*/}" dist/SHA256SUMS || {
-            echo "❌ SHA256SUMS 缺少 ${f##*/}"
-            exit 1
-          }
-        done
-        cat dist/SHA256SUMS
 
     - name: 生成 Release 正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
@@ -231,7 +214,6 @@
         attachments:
           - 'dist/*.deb'
           - 'dist/*.fpk'
-          - 'dist/fnmusic-sync-linux-*.tar.gz'
           - 'dist/SHA256SUMS'
       exports:
         FILES: FILES

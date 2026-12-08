@@ -123,7 +123,7 @@ sudo sh install.sh uninstall --purge
 从 Release 附件下载对应架构的包安装（包内 postinstall 脚本自动创建目录、注册服务并启动）：
 
 ```bash
-sudo dpkg -i fnmusic-sync_amd64.deb     # Debian / Ubuntu
+sudo dpkg -i FnMusicSync-<pkgversion>-linux-amd64.deb     # Debian / Ubuntu（文件名见附件，如 0.1.32）
 ```
 
 </details>

@@ -1,6 +1,8 @@
+# GoReleaser 打包规范（仅 Linux，含 fpk）（goreleaser-packaging-spec-linux-only-with-fpk）
+#
 # GoReleaser 配置：CNB / GitHub 的构建与打包入口。
 #
-# 流水线只负责发版：调用 `make goreleaser-release` 构建到 dist/，再上传 tar.gz/deb/fpk 与 SHA256SUMS。
+# 流水线只负责发版：调用 `make goreleaser-release` 构建到 dist/，再上传 deb/fpk 与 SHA256SUMS。
 # Release 的创建仍由各平台自己的步骤完成（见 release.disable）。
 #
 # 用法：
@@ -8,12 +10,18 @@
 #   make goreleaser-snapshot   # 快照构建（无需 tag）
 #   make goreleaser-release    # 发布构建（CI 需传 GORELEASER_CURRENT_TAG）
 #
-# 产物（dist/）：
-#   fnmusic-sync-linux-{amd64,arm64}.tar.gz
-#   fnmusic-sync-fpk-linux-{amd64,arm64}.tar.gz（仅 fpk 打包中间产物，不上传）
-#   fnmusic-sync_{amd64,arm64}.deb
-#   fnmusic-sync-{amd64,arm64}.fpk
-#   SHA256SUMS（tar.gz/deb 由 GoReleaser 写，fpk 由 package-fpk.sh 追加）
+# 产物（dist/），仅 Linux amd64/arm64（Debian + fnOS），共 4 个包 + SHA256SUMS：
+#   <pkgversion> = LINUX_DEB_VERSION / LINUX_FPK_VERSION
+#                  （Makefile 给出：rc/beta/alpha/nightly 一律把 - 换成 .，见 spec §3.3）
+#
+#   FnMusicSync-<pkgversion>-linux-{amd64,arm64}.deb  主程序 deb（nfpms）
+#   FnMusicSync-<pkgversion>-linux-{amd64,arm64}.fpk  主程序 fpk（fnpack 成品，package-fpk.sh）
+#   SHA256SUMS                                        覆盖上面 4 个包
+#
+# 升级只走这两个包：deb 由 self-upgrade 下载后 dpkg -i，fpk 由 Web UI 交给
+# appcenter-cli install-local。不产出 tar.gz 归档。
+# 客户端用最新 tag 现拼文件名下载（updater.ArtifactName / PkgVersionFromTag），
+# 口径必须与这里完全一致，否则 404。
 version: 2
 
 project_name: fnmusic-sync
@@ -24,12 +32,10 @@ snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
 # 默认文件名是 fnmusic-sync_<version>_checksums.txt，统一成发布约定用的 SHA256SUMS。
-# 算对外发布的 tar.gz 与 deb；fpk 归档（fnmusic-sync-fpk-linux-*）只是打 fpk 的中间
-# 产物，不进校验文件。fpk 成品在 goreleaser 结束后由 package-fpk.sh 追加。
+# 只覆盖 deb（GoReleaser 能看到的产物）；fpk 由 package-fpk.sh 打包后追加。
 checksum:
   name_template: SHA256SUMS
   ids:
-    - fnmusic-sync
     - fnmusic-sync-deb
 
 before:
@@ -90,6 +96,25 @@ builds:
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.CnbToken={{ envOrDefault "CNB_TOKEN" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GithubToken={{ envOrDefault "GITHUB_TOKEN" "" }}'
 
+# UPX 默认开启（linux），关闭用 make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false。
+# 当前模板只构建 Linux；darwin / windows 不在本模板范围内。
+upx:
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "default") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "1") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: '1'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "9") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: '9'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "best") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: best
+
 # 更新内容统一由 scripts/ci/release-changelog.sh 按渠道生成（见 resolve-prev-tag.sh）。
 # 没有交给 GoReleaser 的两个硬原因：
 #   1) 流水线在 tag 创建前构建，而内置 git changelog 会执行
@@ -100,28 +125,13 @@ builds:
 # changelog:
 #   disable: true
 
-archives:
-  # 归档默认会带上 LICENSE / README / CHANGELOG（goreleaser 的内置默认），
-  # 与 Makefile 只放二进制的 tar 略有差异，但文件名与自升级逻辑一致。
-  - id: fnmusic-sync
-    ids:
-      - fnmusic-sync
-    formats:
-      - tar.gz
-    name_template: '{{ .ProjectName }}-linux-{{ .Arch }}'
-
-  - id: fnmusic-sync-fpk
-    ids:
-      - fnmusic-sync-fpk
-    formats:
-      - tar.gz
-    name_template: '{{ .ProjectName }}-fpk-linux-{{ .Arch }}'
-
 nfpms:
   - id: fnmusic-sync-deb
     package_name: fnmusic-sync
-    # 与自升级逻辑保持一致：fnmusic-sync_{arch}.deb
-    file_name_template: '{{ .PackageName }}_{{ .Arch }}'
+    # 命名：<APP>-<DebVersion>-linux-<arch>（goreleaser-packaging-spec §4.1）。
+    # 版本串只从 Makefile 注入的环境变量取（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
+    # deb 包内控制字段的 ~ 由 nfpm 从 .Version 自己转（0.1.32-rc.1 → 0.1.32~rc.1-1）。
+    file_name_template: 'FnMusicSync-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
     ids:
       - fnmusic-sync
     vendor: dtapp
@@ -140,8 +150,8 @@ nfpms:
       - deb
     bindir: /usr/bin
     scripts:
-      postinstall: .nfpm-scripts/postinstall.sh
-      preremove: .nfpm-scripts/preremove.sh
+      postinstall: scripts/postinstall.sh
+      preremove: scripts/preremove.sh
     deb:
       compression: xz
 
