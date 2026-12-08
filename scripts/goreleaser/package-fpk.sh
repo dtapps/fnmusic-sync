@@ -109,15 +109,30 @@ case "$fnpack_build_help" in
   *) nosign_supported=0 ;;
 esac
 
-# 版本与 Makefile 同口径：去掉 v 前缀（make 调用时会直接传 PKG_VERSION）
+# 版本由 Makefile 的 GORELEASER_ENV 统一传入（RAW_VERSION = 去 v 的 RawVersion）
 tag="${GORELEASER_CURRENT_TAG:-}"
-version="${PKG_VERSION:-}"
+version="${RAW_VERSION:-}"
 if [ -z "$version" ]; then
   [ -n "$tag" ] || tag=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
   version=$(printf '%s' "$tag" | sed 's|^refs/tags/||; s|^v||')
 fi
 # resolve-prev-tag.sh 要的是 tag 形态（vX.Y.Z[-渠道.N]）
 tag=$(printf '%s' "${tag:-v${version}}" | sed 's|^refs/tags/||')
+
+# 时间戳版（v20260101123456）没有 x.y.z 段，fnpack 的 manifest 只认 x.y.z[-整数]：
+# 该形态不出 fpk（spec §3.3），直接跳过，不算失败（deb 已由 goreleaser 产出）。
+if printf '%s' "$version" | grep -Eq '^[0-9]{14}$'; then
+  echo "[fpk] 时间戳版本 $version 生成不了 fnpack manifest（只认 x.y.z[-整数]），跳过 fpk"
+  exit 0
+fi
+
+# 文件名里的包版本：由 Makefile 的 LINUX_FPK_VERSION 统一给出（rc/beta/alpha/nightly
+# 一律把 - 换成 .，见 spec §3.3）；单独执行本脚本时按同一规则兜底。
+# 只用于产物文件名，manifest 版本仍走 fnpack_compat_version（fnpack 不接受 . 分段）。
+pkg_version="${LINUX_FPK_VERSION:-}"
+if [ -z "$pkg_version" ]; then
+  pkg_version=$(printf '%s' "$version" | tr '-' '.')
+fi
 
 # 更新内容：同渠道的上一个版本 → HEAD 的提交摘要。
 # 基准必须走 resolve-prev-tag.sh，与 Release 正文 / 发版公告保持同一口径：
@@ -219,11 +234,7 @@ verify_signature() {
 }
 
 manifest_backup=$(mktemp "${TMPDIR:-/tmp}/fnmusic-sync-manifest.XXXXXX")
-work_dir=""
 cleanup() {
-  if [ -n "$work_dir" ]; then
-    rm -rf "$work_dir"
-  fi
   if [ -n "$sign_dir" ]; then
     rm -rf "$sign_dir"
   fi
@@ -241,17 +252,23 @@ sed -e "s|__VERSION__|$version_escaped|g" -e "s|__CHANGELOG__|$changelog_escaped
 mv fpkg/manifest.tmp fpkg/manifest
 
 for arch in "$@"; do
-  archive="$DIST_DIR/fnmusic-sync-fpk-linux-$arch.tar.gz"
-  if [ ! -f "$archive" ]; then
-    echo "❌ 缺少 $archive（goreleaser 构建未产出？）" >&2
+  # 打包输入是 goreleaser 的 fpk 变体二进制（不再产出 tar.gz 归档）。
+  # 目录名形如 dist/fnmusic-sync-fpk_linux_amd64_v1/fnmusic-sync-fpk，
+  # 用 glob 定位而不是拼死路径：v1 / v8.0 这类后缀由 goreleaser 自己决定。
+  bin=""
+  for candidate in "$DIST_DIR"/fnmusic-sync-fpk_linux_"$arch"*/fnmusic-sync-fpk; do
+    if [ -f "$candidate" ]; then
+      bin="$candidate"
+      break
+    fi
+  done
+  if [ -z "$bin" ]; then
+    echo "❌ 缺少 $DIST_DIR/fnmusic-sync-fpk_linux_$arch*/fnmusic-sync-fpk（goreleaser 构建未产出？）" >&2
     exit 1
   fi
 
-  work_dir=$(mktemp -d "${TMPDIR:-/tmp}/fnmusic-sync-fpk-$arch.XXXXXX")
-  tar -xzf "$archive" -C "$work_dir"
-
   mkdir -p fpkg/app
-  cp "$work_dir/fnmusic-sync-fpk" fpkg/app/fnmusic-sync
+  cp "$bin" fpkg/app/fnmusic-sync
   chmod 0755 fpkg/app/fnmusic-sync
 
   if [ "$sign_enabled" -eq 1 ]; then
@@ -261,15 +278,15 @@ for arch in "$@"; do
   else
     (cd fpkg && fnpack build)
   fi
-  mv fpkg/fnmusic-sync.fpk "$DIST_DIR/fnmusic-sync-$arch.fpk"
-  verify_signature "$DIST_DIR/fnmusic-sync-$arch.fpk"
-  echo "✓ 已生成 $DIST_DIR/fnmusic-sync-$arch.fpk"
-
-  rm -rf "$work_dir"
-  work_dir=""
+  # 成品名：<APP>-<FpkVersion>-linux-<arch>.fpk（docs/goreleaser-packaging-spec.md §4.1），
+  # 与客户端（updater.PkgVersionFromTag）拼的下载名一致。
+  fpk_out="$DIST_DIR/FnMusicSync-$pkg_version-linux-$arch.fpk"
+  mv fpkg/fnmusic-sync.fpk "$fpk_out"
+  verify_signature "$fpk_out"
+  echo "✓ 已生成 $fpk_out"
 done
 
-# GoReleaser 的 checksum 只算 tar.gz/deb（见 .goreleaser.yaml），fpk 在这里才产出，补进去。
+# GoReleaser 的 checksum 只算 deb（见 .goreleaser.yaml），fpk 在这里才产出，补进去。
 sums="$DIST_DIR/SHA256SUMS"
 [ -s "$sums" ] || {
   echo "❌ 缺少 $sums（goreleaser checksum 未生成？）" >&2
@@ -285,7 +302,7 @@ hash_file() {
 }
 
 for arch in "$@"; do
-  (cd "$DIST_DIR" && hash_file "fnmusic-sync-$arch.fpk") >>"$sums"
+  (cd "$DIST_DIR" && hash_file "FnMusicSync-$pkg_version-linux-$arch.fpk") >>"$sums"
 done
 # 与 GoReleaser 的 checksum 一样按文件名排序，保证输出稳定
 LC_ALL=C sort -k2,2 "$sums" -o "$sums"

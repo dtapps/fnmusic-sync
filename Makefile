@@ -36,30 +36,6 @@ FPKG_DIR = fpkg
 # 备份目录
 BACKUP_DIR = bin
 
-# 版本信息（支持外部传入）
-# 注意：若本地存在形如 refs/tags/vX.Y.Z 的异常标签，git describe 会返回带路径前缀的
-# 版本号（如 refs/tags/v0.0.32-...），此处统一剥离该前缀，避免污染包版本号与 sed 替换。
-VERSION ?= $(shell v=$$(git describe --tags --always --dirty 2>/dev/null | sed 's|^refs/tags/||'); [ -n "$$v" ] && echo "$$v" || echo "dev")
-# 包版本号：去掉 git tag 的 v 前缀。
-# Debian / fnOS 包元数据（manifest version、deb version、npm package.json version）
-# 不使用 v 前缀；而二进制内部版本与下载链接仍使用带 v 的 VERSION（与 git tag 保持一致）。
-PKG_VERSION = $(patsubst v%,%,$(VERSION))
-
-# deb 的 ~ 预发布排序由 nfpm（goreleaser 内置）自动处理，见 .goreleaser.yaml 的 nfpms 段。
-
-# 构建来源（标识当前二进制由哪个平台构建发布）
-# CNB 构建时注入 REPO_SOURCE=cnb，GitHub 构建时注入 REPO_SOURCE=github；自建其它通道可自行传值
-# 升级时根据此值选择从对应平台下载
-REPO_SOURCE ?= cnb
-
-# CNB 访问令牌（访问 CNB API release 列表时需要 Bearer 鉴权）
-# CNB 构建时通过环境变量 CNB_TOKEN 传入，为空时升级接口提示无法自动升级
-CNB_TOKEN ?=
-
-# GitHub 访问令牌（GitHub API 无 Token 也可用，但有速率限制，可以为空）
-# GitHub 构建时通过环境变量 GITHUB_TOKEN 传入
-GITHUB_TOKEN ?=
-
 #####################
 ## 开发 相关
 #####################
@@ -172,28 +148,68 @@ dev:
 ## 构建 / 打包 相关
 #####################
 
-# goreleaser 版本（所有流水线与本地共用，升级时只改这里）
-GORELEASER_VERSION ?= v2.20.2
+# 构建来源（标识当前二进制由哪个平台构建发布）
+# CNB 构建时注入 REPO_SOURCE=cnb，GitHub 构建时注入 REPO_SOURCE=github；自建其它通道可自行传值
+# 升级时根据此值选择从对应平台下载
+REPO_SOURCE ?= cnb
 
-# goreleaser 可执行文件（不在 PATH 时回退到 $HOME/go/bin）
-GORELEASER ?= $(shell command -v goreleaser 2>/dev/null || echo $(HOME)/go/bin/goreleaser)
+# CNB 访问令牌（访问 CNB API release 列表时需要 Bearer 鉴权）
+# CNB 构建时通过环境变量 CNB_TOKEN 传入，为空时升级接口提示无法自动升级
+CNB_TOKEN ?=
 
-# goreleaser 构建时注入 buildinfo 的环境变量
-GORELEASER_ENV = PKG_VERSION='$(PKG_VERSION)' REPO_SOURCE='$(REPO_SOURCE)' \
-	CNB_TOKEN='$(CNB_TOKEN)' GITHUB_TOKEN='$(GITHUB_TOKEN)'
+# GitHub 访问令牌（GitHub API 无 Token 也可用，但有速率限制，可以为空）
+# GitHub 构建时通过环境变量 GITHUB_TOKEN 传入
+GITHUB_TOKEN ?=
+
+# 版本信息（支持外部传入）
+# 注意：若本地存在形如 refs/tags/vX.Y.Z 的异常标签，git describe 会返回带路径前缀的
+# 版本号（如 refs/tags/v0.0.32-...），此处统一剥离该前缀，避免污染包版本号与 sed 替换。
+VERSION ?= $(shell v=$$(git describe --tags --always --dirty 2>/dev/null | sed 's|^refs/tags/||'); [ -n "$$v" ] && echo "$$v" || echo "dev")
+
+# 构建时注入的版本名：流水线在 tag 创建前构建，用 GORELEASER_CURRENT_TAG 覆盖当前 tag；
+# 本仓库的 tag 可能被 git describe 识别成 refs/tags/...，这里统一剥掉前缀。
+GORELEASER_CURRENT_TAG = $(patsubst refs/tags/%,%,$(VERSION))
+
+# RawVersion：去掉 tag 的 v 前缀，连字符原样保留。六种 tag 形态都在这里：
+#   1.2.3 / 1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101 / 20260101123456
+# 二进制的 buildinfo、前端 package.json、以及按 RawVersion 命名的产物都用它。
+GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -E 's/^[vV]//')
+
+# 各格式的包版本，规则集中写在这里，下游直接用变量：
+#   deb / rpm   ：- 换成 .。1.2.3-rc.1 → 1.2.3.rc.1，1.2.3-nightly.20260101 → 1.2.3.nightly.20260101
+#                 包内字段的 ~ 由 nfpm 从 .Version 自己转，这里只给文件名用的写法
+#   pkg.tar.zst ：pkgver 不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1 / 1.2.3nightly20260101
+#   fpk         ：文件名同 deb；manifest 只认 x.y.z[-整数]，由 package-fpk.sh 换算
+# 时间戳版（v20260101123456）没有连字符，上面三条规则都不会改它，各格式原样透传 20260101123456
+# （例外：fpk 的 manifest 不是 x.y.z 形态，package-fpk.sh 会直接报错，这一形态目前出不了 fpk）。
+# rpm / pkg.tar.zst 目前不产出（.goreleaser.yaml 只有 deb），变量先放着，开格式时直接用。
+GORELEASER_LINUX_DEB_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E 's/-/./g')
+GORELEASER_LINUX_RPM_VERSION = $(GORELEASER_LINUX_DEB_VERSION)
+GORELEASER_LINUX_PACMAN_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-([A-Za-z]+)\.([0-9]+)$$/\1\2/' -e 's/-([A-Za-z]+)$$/\1/')
+GORELEASER_LINUX_FPK_VERSION = $(GORELEASER_LINUX_DEB_VERSION)
+
+# 传给 goreleaser 及其 before hook 的版本变量。
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' LINUX_DEB_VERSION='$(GORELEASER_LINUX_DEB_VERSION)' LINUX_RPM_VERSION='$(GORELEASER_LINUX_RPM_VERSION)' LINUX_PACMAN_VERSION='$(GORELEASER_LINUX_PACMAN_VERSION)' LINUX_FPK_VERSION='$(GORELEASER_LINUX_FPK_VERSION)'
 
 # 同时编译/链接的目标数。默认按 CPU 数并发，CI 容器内存有限时容易在链接阶段被
 # OOM Killer 杀掉（`link: signal: killed`）。本地默认 1，CI 环境（CI=true）默认 2，
 # 两者都可显式覆盖：make goreleaser-snapshot GORELEASER_PARALLELISM=4
 GORELEASER_PARALLELISM ?= $(if $(filter true,$(CI)),2,1)
 
+# goreleaser release 的 --skip 清单
+#   validate —— CI 在 tag 创建前构建，validate 会因 tag / 工作区状态直接失败
+#   archive  —— .goreleaser.yaml 没有 archives 段时 goreleaser 会按内置默认补出
+#               tar.gz；产物只要 deb / fpk，必须显式跳过
+#   build    —— 不走 release 流程，只走 build 流程
+GORELEASER_SKIP ?= validate,archive
+
 # 非 CI（本地）快照只编当前平台：`--single-target` 是 `goreleaser build` 的参数，
 # `goreleaser release` 没有（传了会直接报 unknown flag），所以本地走 build，只产出
 # 当前平台的三个二进制，不生成压缩包 / Linux 系统包；CI 走 release 出全平台产物。
 # 本地要全平台产物（含系统包）：CI=true make goreleaser-snapshot
-GORELEASER_SNAPSHOT_CMD ?= $(if $(filter true,$(CI)),release --snapshot,build --snapshot --single-target)
+GORELEASER_SNAPSHOT_CMD ?= $(if $(filter true,$(CI)),release --snapshot --skip=$(GORELEASER_SKIP),build --snapshot --single-target)
 
-# build-frontend 会用 sed 把 PKG_VERSION 写进 $(FRONTEND_PKG)（与 git tag 保持一致），
+# build-frontend 会用 sed 把 GORELEASER_RAW_VERSION 写进 $(FRONTEND_PKG)（与 git tag 保持一致），
 # 而且 sed -i.bak 之后顺手把 .bak 删了，于是构建完工作区就残留 package.json 的版本改动。
 # goreleaser-prepare 用这两个目标夹住 build-frontend：进构建前备份，出构建后还原。
 # 也可单独手动调用。
@@ -228,33 +244,11 @@ restore-version:
 .PHONY: build-frontend
 build-frontend:
 	@echo "[构建] 打包前端"
-	@cd $(FRONTEND_DIR) && sed -i.bak -E 's#("version"[[:space:]]*:[[:space:]]*")[^"]*(")#\1$(PKG_VERSION)\2#' package.json && rm -f package.json.bak
+	@cd $(FRONTEND_DIR) && sed -i.bak -E 's#("version"[[:space:]]*:[[:space:]]*")[^"]*(")#\1$(GORELEASER_RAW_VERSION)\2#' package.json && rm -f package.json.bak
 	pnpm --dir $(FRONTEND_DIR) build
 	@echo "[构建] 打包完成。"
 
-# 生成注入了 BINARY_NAME 的安装/卸载脚本（替换 __BINARY_NAME__ 占位符）
-# 输出到 .nfpm-scripts/，由 nfpm 引用，打包结束后清理
-define prepare_scripts
-	@mkdir -p .nfpm-scripts
-	@sed 's|__BINARY_NAME__|$(BINARY_NAME)|g' scripts/postinstall.sh > .nfpm-scripts/postinstall.sh
-	@sed 's|__BINARY_NAME__|$(BINARY_NAME)|g' scripts/preremove.sh > .nfpm-scripts/preremove.sh
-	@chmod +x .nfpm-scripts/postinstall.sh .nfpm-scripts/preremove.sh
-endef
-
-# 生成 deb 安装 / 卸载脚本（替换 __BINARY_NAME__ 占位符）
-.PHONY: prepare-nfpm-scripts
-prepare-nfpm-scripts:
-	$(call prepare_scripts)
-
-# 安装固定版本的 goreleaser（已存在则跳过）
-.PHONY: goreleaser-install
-goreleaser-install:
-	@if ! $(GORELEASER) --version >/dev/null 2>&1; then \
-		echo "安装 goreleaser $(GORELEASER_VERSION) → $(dir $(GORELEASER))"; \
-		GOBIN=$(dir $(GORELEASER)) go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION); \
-	fi
-
-# goreleaser 的前置步骤：前端产物 + deb 脚本。
+# goreleaser 的前置步骤：前端产物。
 # 由 .goreleaser.yaml 的 before hook 调用；也可单独执行。
 # 用 backup-version / restore-version 夹住 build-frontend，避免 package.json 残留版本改动。
 .PHONY: goreleaser-prepare
@@ -262,61 +256,23 @@ goreleaser-prepare:
 	@$(MAKE) --no-print-directory backup-version
 	@$(MAKE) --no-print-directory build-frontend
 	@$(MAKE) --no-print-directory restore-version
-	@$(MAKE) --no-print-directory prepare-nfpm-scripts
 
 # 校验 .goreleaser.yaml
 .PHONY: goreleaser-check
-goreleaser-check: goreleaser-install
-	$(GORELEASER) check
+goreleaser-check:
+	goreleaser check
 
 # 快照构建（无需 tag）：产物在 dist/。本地非 CI 只编当前平台（goreleaser build）。
 .PHONY: goreleaser-snapshot
-goreleaser-snapshot: goreleaser-install
-	$(GORELEASER) $(GORELEASER_SNAPSHOT_CMD) --clean --parallelism $(GORELEASER_PARALLELISM)
-	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh
+goreleaser-snapshot:
+	goreleaser $(GORELEASER_SNAPSHOT_CMD) --clean --parallelism $(GORELEASER_PARALLELISM)
+	$(GORELEASER_ENV) sh scripts/goreleaser/package-fpk.sh
 
 # 发布构建：产物在 dist/。
 .PHONY: goreleaser-release
-goreleaser-release: goreleaser-install
-	$(GORELEASER_ENV) $(GORELEASER) release --clean --skip=validate --parallelism $(GORELEASER_PARALLELISM)
-	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh
-
-# 按平台派生 GoReleaser 配置；只筛选 builds 原有的 goos/goarch。
-GORELEASER_PLATFORM_SKIP ?= validate
-
-define goreleaser-platform-release
-	@echo "[构建] GoReleaser $(1)"
-	@set -eu; \
-	tmp_config=$$(mktemp .goreleaser-$(1).XXXXXX); \
-	trap 'rm -f "$$tmp_config"' 0; \
-	trap 'exit 1' 1 2 15; \
-	sh scripts/ci/goreleaser-config.sh "$(1)" "$$tmp_config"; \
-	$(GORELEASER_ENV) $(GORELEASER) release --config "$$tmp_config" --clean --skip=$(GORELEASER_PLATFORM_SKIP) --parallelism $(GORELEASER_PARALLELISM)
-endef
-
-# Linux 双架构发布：从原配置筛选 Linux amd64/arm64，并生成双架构 deb/fpk。
-.PHONY: goreleaser-linux-release
-goreleaser-linux-release: goreleaser-install
-	$(call goreleaser-platform-release,linux)
-	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh
-
-# 非 Linux 发布：从原配置筛选 Darwin/Windows，跳过仅适用于 Linux 的 deb/fpk。
-.PHONY: goreleaser-non-linux-release
-goreleaser-non-linux-release: GORELEASER_PLATFORM_SKIP = validate,nfpm
-goreleaser-non-linux-release: goreleaser-install
-	$(call goreleaser-platform-release,non-linux)
-
-# Linux ARM64 发布：从原配置筛选 Linux arm64，并生成 arm64 fpk。
-.PHONY: goreleaser-linux-arm64-release
-goreleaser-linux-arm64-release: goreleaser-install
-	$(call goreleaser-platform-release,linux-arm64)
-	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh arm64
-
-# Linux AMD64 发布：从原配置筛选 Linux amd64，并生成 amd64 fpk。
-.PHONY: goreleaser-linux-amd64-release
-goreleaser-linux-amd64-release: goreleaser-install
-	$(call goreleaser-platform-release,linux-amd64)
-	@PKG_VERSION='$(PKG_VERSION)' sh scripts/goreleaser/package-fpk.sh amd64
+goreleaser-release:
+	$(GORELEASER_ENV) goreleaser release --clean --skip=$(GORELEASER_SKIP) --parallelism $(GORELEASER_PARALLELISM)
+	$(GORELEASER_ENV) sh scripts/goreleaser/package-fpk.sh
 
 #####################
 ## 格式化 相关

@@ -40,7 +40,7 @@ fpk 形态下路径全部由三个环境变量推导（`cmd/fnmusic-sync/runtime
 5. 若已装且 `systemctl is-active` 为真：先 `systemctl stop fnmusic-sync`；再用 `pidof` 兜底 `kill` 残留进程并 `sleep 1`。
 6. `detect_package_info`：`uname -m` 映射到 `amd64`/`arm64`（其它架构直接 `die`），并要求 `dpkg` 存在，否则 `die "未检测到支持的包管理器（dpkg），无法自动安装。"`。
 7. `latest_version`：`curl -fsSL "${REPO}/-/releases"` 抓页面，用正则取第一个 `releases/tag/vX.Y.Z`。抓不到就 `die "无法解析最新版本号，请用 --version vX.Y.Z 指定"`。
-8. 拼 URL：`${REPO}/-/releases/download/${VERSION}/fnmusic-sync_${arch}.deb`，`curl` 到 `mktemp -d` 的临时目录（`--connect-timeout 10 --max-time 300`）。
+8. 拼 URL：`${REPO}/-/releases/download/${VERSION}/FnMusicSync-${pkgversion}-linux-${arch}.deb`（`pkgversion` = 去掉 `v` 后把 `-` 换成 `.`，与产物命名一致），`curl` 到 `mktemp -d` 的临时目录（`--connect-timeout 10 --max-time 300`）。
 9. `dpkg -i <tmp>.deb`。失败则 `die "包管理器安装失败"`。**脚本不校验任何校验和**——Release 附件里有 `SHA256SUMS`，但脚本既不下载也不比对。
 10. 清掉 `/usr/local/bin/fnmusic-sync`（仅当 `/usr/bin/fnmusic-sync` 也存在），避免双份二进制。
 11. 打印 `安装完成：fnmusic-sync (x.y.z)`；版本号有变化时打印 `升级前版本：… （配置已保留）` 并在服务已 `enable` 的情况下 `systemctl restart`。
@@ -144,12 +144,12 @@ fnmusic-sync sockets             # 比 status 更有用：两个 socket 的归�
 
 ### 升级通道一览
 
-| 形态 | 命令                                             | 实际动作                                                                                                                               |
-|------|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
-| deb  | `sudo fnmusic-sync self-upgrade`                 | 查最新 tag → 拼 deb 下载地址 → 下载到临时文件 → `dpkg -i` → `nohup systemctl restart`                                                  |
-| deb  | `sudo sh install.sh upgrade`（脚本修好后）       | 停服务 → 下载 deb → `dpkg -i` → 版本变化时 `systemctl restart`                                                                         |
-| deb  | `sudo sh install.sh upgrade --version v0.0.32`   | 同上，但跳过「解析最新版本」一步                                                                                                       |
-| fpk  | 应用中心「升级」或 Web UI 的 `POST /api/upgrade` | 下载 `fnmusic-sync-<arch>.fpk` → 解外层 tar.gz → `appcenter-cli install-local -d <dir> -v <vol> --env <config.env>`（setsid 后台执行） |
+| 形态 | 命令                                             | 实际动作                                                                                                                                                 |
+|------|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| deb  | `sudo fnmusic-sync self-upgrade`                 | 查最新 tag → 拼 deb 下载地址 → 下载到临时文件 → `dpkg -i` → `nohup systemctl restart`                                                                    |
+| deb  | `sudo sh install.sh upgrade`（脚本修好后）       | 停服务 → 下载 deb → `dpkg -i` → 版本变化时 `systemctl restart`                                                                                           |
+| deb  | `sudo sh install.sh upgrade --version v0.0.32`   | 同上，但跳过「解析最新版本」一步                                                                                                                         |
+| fpk  | 应用中心「升级」或 Web UI 的 `POST /api/upgrade` | 下载 `FnMusicSync-<pkgversion>-linux-<arch>.fpk` → 解外层 tar.gz → `appcenter-cli install-local -d <dir> -v <vol> --env <config.env>`（setsid 后台执行） |
 
 脚本形式的一键命令（不建议直接 `curl <地址> | sudo sh`：管道给 `sudo` 时 `sh -s --` 的参数传递很容易写错，先落盘更稳）：
 
@@ -221,7 +221,7 @@ sudo sqlite3 /var/lib/fnmusic-sync/data.db ".backup '/root/fnmusic-backup/data.d
 sudo systemctl start fnmusic-sync
 
 # 2) 回滚二进制：卸掉新版本，装回旧 deb
-sudo dpkg -i /root/fnmusic-sync_amd64.deb.old   # 旧版本包
+sudo dpkg -i /root/FnMusicSync-<pkgversion>-linux-amd64.deb   # 升级前备份的旧版本包（文件名带版本）
 sudo systemctl restart fnmusic-sync
 
 # 3) 校验

@@ -97,14 +97,14 @@ CNB、GitHub Actions 两套 CI 负责构建与门禁，职责不同，不能互�
 
 ### 失败怎么定位
 
-| 现象                                    | 看哪里                                                                                                    |
-|-----------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| CNB push 在「格式化」或「检查」阶段失败 | 该 step 的日志末尾；`make format` 会就地改文件，失败常常是「格式化后仍有 lint 错」                        |
-| GitHub 的 `check` job 拉不到镜像        | `container.image` 是 `ghcr.io/dtapps/golang/fnpack:latest`；拉不到就查该镜像是否还在、是否私有未授权      |
-| lint 只在 CI 报、本地不报               | 本地 `golangci-lint` 版本比镜像新或旧；镜像固定 `GOLANGCI_LINT_VERSION=v2.15.0`                           |
-| 覆盖率 job 报 `no coverage data`        | Go 侧 `breakIfNoCoverage: false`（只缺失不阻断），Node 侧是 `true`（直接失败），优先查前端用例是否全挂    |
-| 覆盖率徽章数字变了但测试没动            | CNB 的 `testing:coverage` 是硬门禁，Codecov/Coveralls 只是可视化；两边口径不同属正常                      |
-| 发布产物没有 `.tar.gz`                  | 两个平台都应上传 `fnmusic-sync-linux-{amd64,arm64}.tar.gz`；缺失先看 GoReleaser archives 与各平台附件清单 |
+| 现象                                    | 看哪里                                                                                                             |
+|-----------------------------------------|--------------------------------------------------------------------------------------------------------------------|
+| CNB push 在「格式化」或「检查」阶段失败 | 该 step 的日志末尾；`make format` 会就地改文件，失败常常是「格式化后仍有 lint 错」                                 |
+| GitHub 的 `check` job 拉不到镜像        | `container.image` 是 `ghcr.io/dtapps/golang/fnpack:latest`；拉不到就查该镜像是否还在、是否私有未授权               |
+| lint 只在 CI 报、本地不报               | 本地 `golangci-lint` 版本比镜像新或旧；镜像固定 `GOLANGCI_LINT_VERSION=v2.15.0`                                    |
+| 覆盖率 job 报 `no coverage data`        | Go 侧 `breakIfNoCoverage: false`（只缺失不阻断），Node 侧是 `true`（直接失败），优先查前端用例是否全挂             |
+| 覆盖率徽章数字变了但测试没动            | CNB 的 `testing:coverage` 是硬门禁，Codecov/Coveralls 只是可视化；两边口径不同属正常                               |
+| 发布产物没有 `.tar.gz`                  | 两个平台都应上传 `FnMusicSync-<version>-linux-{amd64,arm64}.tar.gz`；缺失先看 GoReleaser archives 与各平台附件清单 |
 
 ### 覆盖率为什么分 Go / Node 两个 key
 
@@ -248,13 +248,17 @@ CNB 与 GitHub 独立构建、独立发布，不再通过 API 或 Webhook 互相
 
 产物清单（`dist/` 下）：
 
-| 文件                                      | 用途                                                                                                 |
-|-------------------------------------------|------------------------------------------------------------------------------------------------------|
-| `fnmusic-sync_amd64.deb`                  | Debian/Ubuntu 与普通 Linux 安装                                                                      |
-| `fnmusic-sync_arm64.deb`                  | ARM64 同类                                                                                           |
-| `fnmusic-sync-amd64.fpk`                  | 飞牛应用中心（amd64）                                                                                |
-| `fnmusic-sync-arm64.fpk`                  | 飞牛应用中心（arm64）                                                                                |
-| `fnmusic-sync-linux-{amd64,arm64}.tar.gz` | 裸跑用（随 Release 上传，解压即用）；`fnmusic-sync-fpk-linux-*.tar.gz` 只是打 fpk 的中间产物，不上传 |
+| 文件                                                             | 用途                                                              |
+|------------------------------------------------------------------|-------------------------------------------------------------------|
+| `FnMusicSync-<pkgversion>-linux-amd64.deb`                       | 主程序 · Debian/Ubuntu 与普通 Linux 安装                          |
+| `FnMusicSync-<pkgversion>-linux-arm64.deb`                       | 主程序 · ARM64 同类                                               |
+| `FnMusicSync-<pkgversion>-linux-amd64.fpk`                       | 主程序 · 飞牛应用中心（amd64）                                    |
+| `FnMusicSync-<pkgversion>-linux-arm64.fpk`                       | 主程序 · 飞牛应用中心（arm64）                                    |
+| `FnMusicSync-<version>-linux-{amd64,arm64}.tar.gz`               | 主程序 · 裸跑用（解压即用）                                       |
+| `update-FnMusicSync-<version>-linux-{amd64,arm64}.tar.gz`        | 更新程序 · 正常升级用（普通构建）                                 |
+| `update-FnMusicSync-<pkgversion>-linux-{amd64,arm64}.fpk.tar.gz` | 更新程序 · fpk 升级用（`-tags fpk` 构建），同时是打 `.fpk` 的输入 |
+
+命名遵循 `release-packaging-spec.md` §4：`<version>` 是 RawVersion（tag 去掉 `v`，如 `0.1.32-rc.1`），`<pkgversion>` 是 PkgVersion（rc/beta/alpha 把 `-` 换成 `.`，如 `0.1.32.rc.1`；nightly 不替换），deb/fpk/fpk.tar.gz 文件名用后者。客户端用最新 tag 现拼文件名下载（`updater.VersionFromTag` / `PkgVersionFromTag`），口径不一致会 404。deb 控制字段的版本仍由 nfpm 转成 `~`，fpk manifest 版本由 `fnpack_compat_version` 转成 `x.y.z-整数`。
 
 版本号来源：CI 把版本号同时传给 `VERSION` 与 `GORELEASER_CURRENT_TAG`（tag 尚未创建也能构建），goreleaser 通过 `-ldflags -X` 注入 `internal/buildinfo`；`PKG_VERSION` 去 `v` 给 deb/fpk 元数据用。所以 `fnmusic-sync version` 显示的就是真版本；本地裸 `go build` 则显示 `dev`。
 

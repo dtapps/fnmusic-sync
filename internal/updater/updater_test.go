@@ -104,6 +104,59 @@ func TestBuildDownloadURL(t *testing.T) {
 	}
 }
 
+func TestVersionFromTag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		tag  string
+		want string
+	}{
+		{tag: "v0.1.32", want: "0.1.32"},
+		{tag: "v0.1.32-rc.1", want: "0.1.32-rc.1"},
+		{tag: "v0.1.32-nightly.20261121", want: "0.1.32-nightly.20261121"},
+		{tag: "refs/tags/v0.1.32", want: "0.1.32"},
+		{tag: " v0.1.32 ", want: "0.1.32"},
+		{tag: "0.1.32", want: "0.1.32"},
+		{tag: "V0.1.32", want: "V0.1.32"}, // 只去小写 v，与 Makefile PKG_VERSION 同口径
+		{tag: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.tag, func(t *testing.T) {
+			t.Parallel()
+
+			if got := VersionFromTag(tt.tag); got != tt.want {
+				t.Errorf("VersionFromTag(%q) = %q, want %q", tt.tag, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPkgVersionFromTag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		tag  string
+		want string
+	}{
+		{tag: "v0.1.32", want: "0.1.32"},
+		{tag: "v0.1.32-rc.1", want: "0.1.32.rc.1"},
+		{tag: "v0.1.32-nightly.20261207", want: "0.1.32.nightly.20261207"}, // nightly 与其它渠道同一规则（spec §3.3）
+		{tag: "refs/tags/v0.1.32-beta.2", want: "0.1.32.beta.2"},
+		{tag: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.tag, func(t *testing.T) {
+			t.Parallel()
+
+			if got := PkgVersionFromTag(tt.tag); got != tt.want {
+				t.Errorf("PkgVersionFromTag(%q) = %q, want %q", tt.tag, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRelayDownloadURL(t *testing.T) {
 	const original = "https://example.com/a/b.zip"
 

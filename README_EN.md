@@ -123,7 +123,7 @@ sudo sh install.sh uninstall --purge
 Download the package for your architecture from the Release attachments and install (the postinstall script inside auto-creates directories, registers the service and starts it):
 
 ```bash
-sudo dpkg -i fnmusic-sync_amd64.deb     # Debian / Ubuntu
+sudo dpkg -i FnMusicSync-<pkgversion>-linux-amd64.deb     # Debian / Ubuntu (see the asset name, e.g. 0.1.32)
 ```
 
 </details>

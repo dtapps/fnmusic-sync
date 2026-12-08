@@ -8,6 +8,7 @@
 .task
 .trae
 .codebuddy
+.qoder
 .gocache
 .gomodcache
 
@@ -26,9 +27,6 @@
 # 临时文件
 /temp
 
-# deb 安装脚本（Makefile 的 goreleaser-prepare 生成）
-.nfpm-scripts/
-
 # 日志文件
 /logs
 
@@ -46,7 +44,7 @@
 /configs/state.yaml
 
 # 文档
-/docs/*-*-*.md
+/docs/????-??-??.md
 /docs/*.png
 /docs/*.jpg
 /docs/*.gif

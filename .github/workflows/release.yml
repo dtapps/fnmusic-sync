@@ -1,6 +1,6 @@
 # 发布工作流
 # 两种触发：手动填版本号；每天 UTC 00:00 定时构建 nightly 预发布。
-# 均自动构建 Linux 产物（tar.gz/deb/fpk）并发布 GitHub Release，最后推送通知。
+# 均自动构建 Linux 产物（deb/fpk）并发布 GitHub Release，最后推送通知。
 #
 # GitHub 侧版本号由 dtapps/release-version-action 解析与校验，规则如下：
 #   1.2.3                    -> 正式版，Release 不勾选 prerelease
@@ -166,7 +166,7 @@ jobs:
             echo "git_commit_full=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-  # 构建 + 打包 Linux 产物（tar.gz/deb/fpk）
+  # 构建 + 打包 Linux 产物（deb/fpk）
   build:
     needs: [version-gate, prepare]
     runs-on: ubuntu-26.04
@@ -248,38 +248,20 @@ jobs:
       - name: 安装全部前端依赖
         run: make deps-node
 
-      # tag / version 落到构建入口：
-      #   tag     → VERSION / GORELEASER_CURRENT_TAG（Git Tag 形态，带 v）
-      #   version → make 命令行的 PKG_VERSION（包元数据与前端 package.json，不带 v）
+      # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
       # version_base / version_pkg / channel 在下方校验与元数据步骤里消费。
-      - name: 打包 Linux 产物（tar.gz/deb/fpk）
+      - name: 打包 Linux 产物（deb/fpk）
         shell: bash
         env:
           VERSION: ${{ needs['version-gate'].outputs.tag }}
-          PKG_VERSION: ${{ needs['version-gate'].outputs.version }}
+          REPO_SOURCE: github
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # fpk 签名材料；未配置时仍打未签名包，FNPACK_REQUIRE_SIGN=1 可强制失败。
           FNPACK_DEVELOPER_KEY: ${{ secrets.FNPACK_DEVELOPER_KEY }}
           FNPACK_DEVELOPER_CRT: ${{ secrets.FNPACK_DEVELOPER_CRT }}
           FNPACK_REQUIRE_SIGN: ${{ vars.FNPACK_REQUIRE_SIGN }}
         run: |
-          VERSION=${VERSION} GORELEASER_CURRENT_TAG=${VERSION} REPO_SOURCE=github GITHUB_TOKEN="${GITHUB_TOKEN}" \
-            make goreleaser-release PKG_VERSION="${PKG_VERSION}"
-
-      # 校验文件由 GoReleaser 生成 tar.gz/deb 部分，package-fpk.sh 在打完 fpk 后追加。
-      # 正文的「校验」一节只在 dist/SHA256SUMS 存在时才写，这里再兜底确认各类包都在。
-      - name: 校验校验文件
-        shell: bash
-        run: |
-          set -eu
-          test -s dist/SHA256SUMS
-          for f in dist/*.deb dist/*.fpk dist/fnmusic-sync-linux-*.tar.gz; do
-            grep -qF "  ${f##*/}" dist/SHA256SUMS || {
-              echo "❌ SHA256SUMS 缺少 ${f##*/}"
-              exit 1
-            }
-          done
-          cat dist/SHA256SUMS
+          make goreleaser-release
 
       # version_pkg / version_base 的落地点核对：
       #   deb 用 ~ 排序版本（1.2.3~rc.1），保证 rc 不会比同版本正式版「更新」；
@@ -332,7 +314,6 @@ jobs:
           path: |
             dist/*.deb
             dist/*.fpk
-            dist/fnmusic-sync-linux-*.tar.gz
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 1
