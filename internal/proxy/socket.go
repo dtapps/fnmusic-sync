@@ -266,6 +266,19 @@ func (t *Takeover) Restore() {
 		return
 	}
 
+	// fpk 场景：进程在对外提供服务前已降权到包用户，无法对 /var/run 执行
+	// rm/mv，socket 恢复由 cmd/main 的 root stop 分支兜底完成，这里直接返回。
+	if syscall.Geteuid() != 0 {
+		t.changed = false
+		t.logger.Info(
+			"进程已降权到包用户，socket 恢复交由 cmd/main stop 兜底执行",
+			"监听", t.listen,
+			"上游", t.upstream,
+		)
+
+		return
+	}
+
 	t.changed = false
 
 	// listen 上已经是官方后端（说明 trim-music 重启后自己抢回了路径），

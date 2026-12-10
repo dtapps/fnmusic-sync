@@ -575,7 +575,7 @@ junit-node:
 .PHONY: fetch-scripts
 fetch-scripts:
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh
+	sh scripts/ci/fetch-scripts.sh --with release,fpk
 
 # 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
 .PHONY: update-fetch-scripts

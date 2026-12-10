@@ -321,6 +321,14 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 
 	logger.Info("上游已就绪", "上游", cfg.UpstreamSocket)
 
+	// 特权阶段结束（接管 socket、在 /var/run bind、上游连通性验证均需 root），
+	// 对外提供服务前降权到包用户：之后的代理转发、Web UI、配置/日志/数据库写入
+	// 全部以包用户身份运行（审核要求长期运行进程不得为 root）。
+	// 降权失败直接退出，绝不以 root 继续对外提供服务。
+	if err := maybeDropPrivileges(logger); err != nil {
+		return err
+	}
+
 	// 启动歌单同步服务
 	playlistSync.Start()
 	defer playlistSync.Stop()
