@@ -61,6 +61,8 @@ fnmusic-sync 接管飞牛音乐的 unix socket，持有 Last.fm / ListenBrainz �
 
 8. **日志可能含用户数据。** 请求明细日志会对 `Authorization`、`Cookie`、`Set-Cookie` 等敏感键打码（`internal/reqlog`），但 URL、曲目名、用户名仍会落盘。长期开 `--debug` 后分享日志前先自己看一眼。
 
+9. **fpk 运行身份：启动期特权 + 立即降权。** fpk 包以 root 启动仅为接管 `/var/run` 下的官方 socket（mv / bind 需要特权），bind 完成、上游就绪后进程立即 setuid/setgid 到专用包用户 `fnmusic-sync`（`cmd/fnmusic-sync/privs.go`），Web UI、代理、歌单同步等长期运行部分均以该用户身份运行；退出时的 socket 还原由 `cmd/main` 的 root stop 分支兜底完成。deb 安装不受此影响，进程由 systemd 以 root 运行（安装脚本未指定 `User=`）。
+
 ## 加固建议
 
 ```bash

@@ -72,7 +72,58 @@ stop_process() {
   # 清理残留 app.sock
   rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null
 
+  # root 兜底恢复官方 socket：应用进程在对外提供服务前已降权到包用户（审核要求），
+  # 退出时无法对 /var/run 执行 rm/mv（需要 root），由本脚本（root）负责还原，
+  # 否则飞牛音乐会一直 502。判定逻辑与 Go 侧 Takeover.Restore 一致：
+  #   - 原路径上仍是活动的官方 socket（trim-music 重启后自己绑回）→ 不动；
+  #   - 否则若上游 socket 存在（接管态残留）→ 删掉原路径残留，把上游还回去。
+  restore_official_socket
+
   return 0
+}
+
+# restore_official_socket 把 /var/run/trim_music_upstream.socket 还原回原路径。
+restore_official_socket() {
+  LISTEN_SOCK="/var/run/trim_music.socket"
+  UPSTREAM_SOCK="/var/run/trim_music_upstream.socket"
+
+  [ -S "${UPSTREAM_SOCK}" ] || return 0
+
+  # 判定 socket 归属：先传输层探测（可连接），再按 HTTP 探测区分官方/代理，
+  # 与 internal/proxy/socket.go 的 ProbeSocket 一致。
+  sock_kind() {
+    local path="$1" body
+    [ -S "${path}" ] || {
+      echo "none"
+      return 0
+    }
+    body=$(curl -s --max-time 3 --unix-socket "${path}" \
+      "http://localhost/_ext/healthz" 2>/dev/null || true)
+    case "${body}" in
+      *upstream*)
+        echo "proxy"
+        return 0
+        ;;
+    esac
+    body=$(curl -s --max-time 3 --unix-socket "${path}" \
+      "http://localhost/music/api/v1/search/track?keyword=fnmusic_probe" 2>/dev/null || true)
+    case "${body}" in
+      *INVALID\ TOKEN* | *99999*)
+        echo "trim"
+        return 0
+        ;;
+      *) echo "stale" ;;
+    esac
+  }
+
+  if [ "$(sock_kind "${LISTEN_SOCK}")" = "trim" ]; then
+    log_msg "official socket already back on ${LISTEN_SOCK}, skip restore"
+    return 0
+  fi
+
+  log_msg "restore official socket: ${UPSTREAM_SOCK} -> ${LISTEN_SOCK}"
+  rm -f "${LISTEN_SOCK}" 2>/dev/null
+  mv "${UPSTREAM_SOCK}" "${LISTEN_SOCK}" >>${LOG_FILE} 2>&1
 }
 
 check_process() {

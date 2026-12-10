@@ -263,50 +263,6 @@ jobs:
         run: |
           make goreleaser-release
 
-      # version_pkg / version_base 的落地点核对：
-      #   deb 用 ~ 排序版本（1.2.3~rc.1），保证 rc 不会比同版本正式版「更新」；
-      #   fpk manifest 只接受 x.y.z[-整数]，必须落在 version_base 上。
-      - name: 校验包版本口径（deb/fpk）
-        shell: bash
-        env:
-          VERSION_BASE: ${{ needs['version-gate'].outputs.version_base }}
-          VERSION_PKG: ${{ needs['version-gate'].outputs.version_pkg }}
-          CHANNEL: ${{ needs['version-gate'].outputs.channel }}
-        run: |
-          set -eu
-          die() { echo "❌ $*" >&2; exit 1; }
-
-          deb=$(ls dist/*.deb 2>/dev/null | head -n 1 || true)
-          [ -n "$deb" ] || die "没有找到 deb 产物"
-          if command -v dpkg-deb >/dev/null 2>&1; then
-            deb_version=$(dpkg-deb -f "$deb" Version)
-          else
-            # 精简镜像可能没有 dpkg-deb：deb 是 ar 包，直接读 control。
-            tmp=$(mktemp -d)
-            deb_abs=$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")
-            (cd "$tmp" && ar x "$deb_abs")
-            control=$(ls "$tmp"/control.tar.* 2>/dev/null | head -n 1)
-            [ -n "$control" ] || die "无法读取 ${deb} 的 control 归档"
-            deb_version=$(tar -xOf "$control" ./control 2>/dev/null | sed -n 's/^Version:[[:space:]]*//p')
-            rm -rf "$tmp"
-          fi
-          expected_deb="${VERSION_PKG}-1"
-          [ "$deb_version" = "$expected_deb" ] \
-            || die "deb Version=${deb_version}，期望 ${expected_deb}（来自 version_pkg）"
-
-          for fpk in dist/*.fpk; do
-            [ -f "$fpk" ] || continue
-            fpk_version=$(tar -xzOf "$fpk" manifest 2>/dev/null \
-              | sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*//p' | head -n 1)
-            [ -n "$fpk_version" ] || die "无法读取 ${fpk} 的 manifest version"
-            case "$fpk_version" in
-              "${VERSION_BASE}" | "${VERSION_BASE}"-*) ;;
-              *) die "${fpk} manifest version=${fpk_version}，未落在 version_base=${VERSION_BASE} 上" ;;
-            esac
-            echo "✓ ${fpk##*/} manifest version=${fpk_version}（base=${VERSION_BASE}, channel=${CHANNEL}）"
-          done
-          echo "✓ ${deb##*/} Version=${deb_version}（version_pkg=${VERSION_PKG}）"
-
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:

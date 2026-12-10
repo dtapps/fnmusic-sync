@@ -118,6 +118,15 @@ sudo sh install.sh uninstall --purge
 ### 其他安装方式
 
 <details>
+<summary>飞牛 fnOS 应用中心（fpk）</summary>
+
+从 Release 附件下载对应架构的 fpk（`linux-amd64` 对应 x86 设备、`linux-arm64` 对应 arm 设备），在飞牛应用中心手动安装。
+
+fpk 安装包以专用包用户 `fnmusic-sync` 运行：进程以 root 启动仅为接管官方 socket（`/var/run` 下的 mv / bind 需要特权），在对外提供服务（Web UI / 代理 / 后台任务）前即降权到包用户，长期运行的 Web 服务与后台监听均以非 root 身份运行，符合 fnOS 上架权限要求。
+
+</details>
+
+<details>
 <summary>手动下载 deb</summary>
 
 从 Release 附件下载对应架构的包安装（包内 postinstall 脚本自动创建目录、注册服务并启动）：

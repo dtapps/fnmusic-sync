@@ -15,6 +15,11 @@
 #   sh scripts/ci/fetch-scripts.sh --source gitlab    # 指定起点源（见下方源清单）
 #   sh scripts/ci/fetch-scripts.sh --npm-version 0.0.1-nightly.20261126  # 指定 npm 包版本或 dist-tag
 #   sh scripts/ci/fetch-scripts.sh --no-fallback      # 只用起点源，失败不换源
+#   sh scripts/ci/fetch-scripts.sh --with release     # 额外拉发布脚本（generate-*.sh）
+#   sh scripts/ci/fetch-scripts.sh --with fpk         # 额外拉 fpk 打包脚本
+#   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本
+#   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 fpk + wails3 全部脚本
+#   sh scripts/ci/fetch-scripts.sh --with release,fpk # 逗号分隔可组合，也可重复 --with
 #   sh scripts/ci/fetch-scripts.sh delete-release.sh  # 只处理指定脚本（可多个，也可写全路径）
 #
 # 源选择与回退：
@@ -52,12 +57,22 @@
 #   Gitee   GITEE_CI / GITEE_GO_PIPELINE_ID 任一非空
 #   GitLab  GITLAB_CI=true
 #
+# with 分组（基础清单始终下载，--with 只在其上追加）：
+#   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
+#   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
+#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 merge-wails3-artifacts.sh /
+#               package-wails3.sh / wails3-config.sh → scripts/goreleaser/ 下
+#   goreleaser  等价于 fpk + wails3（组合写法：--with release,goreleaser）
+# 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
+#       只能从四个仓库源取；四个仓库源全不可达时这几项会失败，基础清单不受影响。
+#
 # 环境变量：
 #   CI_TEMPLATES_SOURCE      cnb | github | gitee | gitlab | jsdelivr | unpkg | npm | npmmirror | tencent，等价于 --source
 #   CI_TEMPLATES_REF         模板仓库分支或 tag，默认 main
 #   CI_TEMPLATES_NPM_PACKAGE npm 包名，默认 @dtapp/ci-templates
 #   CI_TEMPLATES_NPM_VERSION npm 版本号或 dist-tag（latest / nightly ...），默认 latest
 #   CI_TEMPLATES_NO_FALLBACK 非空 = 不回退，只用起点源
+#   CI_TEMPLATES_WITH        与 --with 等价，逗号 / 空格分隔（如 release,fpk）
 #   CI_TEMPLATES_CNB_URL     CNB 下载基址（默认 https://cnb.cool/dtapp/ci-templates/-/git/raw）
 #   CI_TEMPLATES_GITHUB_URL  GitHub 下载基址（默认 https://raw.githubusercontent.com/dtapps/ci-templates）
 #   CI_TEMPLATES_GITEE_URL   Gitee 下载基址（默认 https://gitee.com/dtapps/ci-templates/raw）
@@ -71,7 +86,8 @@
 #   CI_SCRIPTS_TIMEOUT       单文件下载超时秒数，默认 30
 #
 # 行为约定：
-#   - 落盘路径与模板仓库完全一致（清单里写 scripts/ci/x.sh 就落到 <repo>/scripts/ci/x.sh）；
+#   - 默认落盘路径与模板仓库一致（清单里写 scripts/ci/x.sh 就落到 <repo>/scripts/ci/x.sh）；
+#     with 分组里的 skill 脚本源在 skills/ 下，用 <源路径>:<落盘路径> 显式指定落点；
 #   - 已存在的文件会先下载远端内容再比 sha256：一致就跳过，不一致就覆盖，本地不会残留旧版本；
 #   - 先下到临时文件，比对通过才 mv，下载失败绝不破坏本地已有文件；
 #   - .sh 必须以 #! 开头才落盘，避免把 404 页面 / 网关错误页当成脚本；
@@ -103,9 +119,10 @@ SOURCE_ORDER='cnb github gitee gitlab jsdelivr unpkg npm npmmirror tencent'
 # 只有这几个源是「整包 tgz」，其余都能按路径直接取单文件
 TARBALL_SOURCES='npm npmmirror tencent'
 
-# ── 需要同步的脚本清单（路径相对模板仓库根，落盘路径与之完全一致）─────────
-# 新增脚本只要在这里加一行，业务仓库无需改动其它地方。
-manifest() {
+# ── 需要同步的脚本清单 ──────────────────────────────────────────────────
+# 每行一条：模板仓库里的源路径；落盘路径不同时写 <源路径>:<落盘路径>。
+# 基础清单始终下载；with 分组由 --with 追加，新增脚本只要加进对应函数即可。
+manifest_base() {
   cat <<'EOF'
 scripts/format.sh
 scripts/lib.sh
@@ -114,10 +131,54 @@ scripts/ci/delete-release.sh
 scripts/ci/describe-artifact.sh
 scripts/ci/render-ci-notice.sh
 scripts/ci/goreleaser-config.sh
+EOF
+}
+
+# 发布相关的三个校验元数据脚本（以前在基础清单里，现在按需拉取）
+group_release() {
+  cat <<'EOF'
 scripts/ci/generate-sha256sums.sh
 scripts/ci/generate-build-time.sh
 scripts/ci/generate-git-commit.sh
 EOF
+}
+
+# skill 脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
+group_fpk() {
+  cat <<'EOF'
+skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh:scripts/goreleaser/package-fpk.sh
+EOF
+}
+
+group_wails3() {
+  cat <<'EOF'
+skills/goreleaser-packaging-spec-wails3/scripts/merge-wails3-artifacts.sh:scripts/goreleaser/merge-wails3-artifacts.sh
+skills/goreleaser-packaging-spec-wails3/scripts/package-wails3.sh:scripts/goreleaser/package-wails3.sh
+skills/goreleaser-packaging-spec-wails3/scripts/wails3-config.sh:scripts/goreleaser/wails3-config.sh
+EOF
+}
+
+# 分组顺序固定，与 --with 的传入顺序无关，便于 --list 输出稳定
+manifest() {
+  manifest_base
+  case " $WITH " in
+    *' release '*) group_release ;;
+  esac
+  case " $WITH " in
+    *' fpk '*) group_fpk ;;
+  esac
+  case " $WITH " in
+    *' wails3 '*) group_wails3 ;;
+  esac
+}
+
+# 清单条目拆成源路径 / 落盘路径（分隔符只用 ':'，路径本身不含冒号）
+entry_src() { printf '%s' "${1%%:*}"; }
+entry_dest() {
+  case "$1" in
+    *:*) printf '%s' "${1#*:}" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
 
 usage() {
@@ -131,6 +192,32 @@ die() {
   exit 2
 }
 
+# 把逗号/空格分隔的分组名并入 WITH，去重；goreleaser 展开成 fpk + wails3。
+# 直接改全局变量，避免命令替换吞掉 die 的退出码。
+append_with() {
+  aw_add=$1
+  for aw_item in $(printf '%s' "$aw_add" | tr ',;' '  '); do
+    case "$aw_item" in
+      '') continue ;;
+      goreleaser)
+        for aw_g in fpk wails3; do
+          case " $WITH " in
+            *" $aw_g "*) ;;
+            *) WITH="${WITH}${WITH:+ }$aw_g" ;;
+          esac
+        done
+        ;;
+      release | fpk | wails3)
+        case " $WITH " in
+          *" $aw_item "*) ;;
+          *) WITH="${WITH}${WITH:+ }$aw_item" ;;
+        esac
+        ;;
+      *) die "未知的 with 分组：${aw_item}（可用 release / fpk / wails3 / goreleaser）" ;;
+    esac
+  done
+}
+
 SOURCE=${CI_TEMPLATES_SOURCE:-}
 REF=${CI_TEMPLATES_REF:-main}
 NPM_PACKAGE=${CI_TEMPLATES_NPM_PACKAGE:-@dtapp/ci-templates}
@@ -141,6 +228,7 @@ CHECK_ONLY=0
 LIST_ONLY=0
 FALLBACK=1
 WANTED=
+WITH=
 fs_tmp=
 # npm 整包与版本解析的临时目录（只在用到 registry 源时才真正创建）
 NPM_TMP=${TMPDIR:-/tmp}/ci-templates-npm.$$
@@ -149,6 +237,7 @@ NPM_TMP=${TMPDIR:-/tmp}/ci-templates-npm.$$
 
 # 环境变量已开启「不回退」时，后面再遇到 --fallback 也能被命令行改回来
 [ -n "${CI_TEMPLATES_NO_FALLBACK:-}" ] && FALLBACK=0
+[ -z "${CI_TEMPLATES_WITH:-}" ] || append_with "$CI_TEMPLATES_WITH"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -175,6 +264,17 @@ while [ $# -gt 0 ]; do
       [ -n "$NPM_PACKAGE" ] || die "--npm-package 需要一个值（如 @dtapp/ci-templates）"
       shift
       [ $# -gt 0 ] && shift
+      ;;
+    --with)
+      [ "$#" -ge 2 ] && [ -n "$2" ] \
+        || die "--with 需要一个值：release / fpk / wails3 / goreleaser"
+      append_with "$2"
+      shift 2
+      ;;
+    --with=*)
+      [ -n "${1#--with=}" ] || die "--with 需要一个值：release / fpk / wails3 / goreleaser"
+      append_with "${1#--with=}"
+      shift
       ;;
     --force | -f)
       FORCE=1
@@ -376,11 +476,22 @@ else
   ROOT_DIR=$SCRIPT_DIR
 fi
 
-# 清单里是否存在该脚本（支持完整相对路径或纯文件名）
+# 条目匹配：源路径、落盘路径，以及两者的纯文件名都算命中
+entry_matches() {
+  em_want=$1
+  em_entry=$2
+  em_src=$(entry_src "$em_entry")
+  em_dest=$(entry_dest "$em_entry")
+  [ "$em_want" = "$em_entry" ] || [ "$em_want" = "$em_src" ] \
+    || [ "$em_want" = "$em_dest" ] || [ "$em_want" = "${em_src##*/}" ] \
+    || [ "$em_want" = "${em_dest##*/}" ]
+}
+
+# 清单里是否存在该脚本（支持源/落盘路径或纯文件名）
 manifest_has() {
-  manifest | while IFS= read -r fs_rel; do
-    [ -n "$fs_rel" ] || continue
-    if [ "$1" = "$fs_rel" ] || [ "$1" = "${fs_rel##*/}" ]; then
+  manifest | while IFS= read -r fs_entry; do
+    [ -n "$fs_entry" ] || continue
+    if entry_matches "$1" "$fs_entry"; then
       printf 'yes\n'
     fi
   done
@@ -391,11 +502,11 @@ selected() {
     manifest
     return 0
   fi
-  manifest | while IFS= read -r fs_rel; do
-    [ -n "$fs_rel" ] || continue
+  manifest | while IFS= read -r fs_entry; do
+    [ -n "$fs_entry" ] || continue
     for fs_w in $WANTED; do
-      if [ "$fs_w" = "$fs_rel" ] || [ "$fs_w" = "${fs_rel##*/}" ]; then
-        printf '%s\n' "$fs_rel"
+      if entry_matches "$fs_w" "$fs_entry"; then
+        printf '%s\n' "$fs_entry"
         break
       fi
     done
@@ -405,9 +516,19 @@ selected() {
 if [ "$LIST_ONLY" = '1' ]; then
   info "起点源：${SOURCE}（ref=${REF}；npm 包=${NPM_PACKAGE}@${NPM_VERSION}）"
   info "源顺序：$(source_candidates | tr '\n' ' ')"
-  info "示例：$(source_url "$SOURCE" "$(manifest | head -n 1)")"
+  info "with 分组：${WITH:-（无，仅基础清单）}"
+  info "示例：$(source_url "$SOURCE" "$(entry_src "$(manifest | head -n 1)")")"
   info "落盘目录：${ROOT_DIR}"
-  selected
+  info "清单（源路径 -> 落盘路径，无箭头表示两者相同）："
+  selected | while IFS= read -r fs_entry; do
+    fs_src=$(entry_src "$fs_entry")
+    fs_dest_rel=$(entry_dest "$fs_entry")
+    if [ "$fs_src" = "$fs_dest_rel" ]; then
+      printf '%s\n' "$fs_src"
+    else
+      printf '%s -> %s\n' "$fs_src" "$fs_dest_rel"
+    fi
+  done
   exit 0
 fi
 
@@ -535,9 +656,16 @@ if [ "$FALLBACK" = '1' ]; then
   info "失败回退顺序：$(printf '%s' "$CANDIDATES" | tr '\n' ' ')"
 fi
 
-while IFS= read -r fs_rel; do
-  [ -n "$fs_rel" ] || continue
-  fs_dest="$ROOT_DIR/$fs_rel"
+while IFS= read -r fs_entry; do
+  [ -n "$fs_entry" ] || continue
+  fs_rel=$(entry_src "$fs_entry")
+  fs_dest_rel=$(entry_dest "$fs_entry")
+  fs_dest="$ROOT_DIR/$fs_dest_rel"
+  if [ "$fs_rel" = "$fs_dest_rel" ]; then
+    fs_label=$fs_dest_rel
+  else
+    fs_label="$fs_rel -> $fs_dest_rel"
+  fi
   fs_exists=0
   fs_cmp=1
   [ -f "$fs_dest" ] && fs_exists=1
@@ -546,10 +674,10 @@ while IFS= read -r fs_rel; do
   if [ "$CHECK_ONLY" = '1' ]; then
     if [ "$fs_exists" = '1' ]; then
       fs_same=$((fs_same + 1))
-      info "存在：$fs_rel"
+      info "存在：$fs_label"
     else
       fs_missing=$((fs_missing + 1))
-      warn "缺失：$fs_rel"
+      warn "缺失：$fs_label"
     fi
     continue
   fi
@@ -571,7 +699,7 @@ while IFS= read -r fs_rel; do
   done
   if [ "$fs_ok" != '1' ]; then
     fs_failed=$((fs_failed + 1))
-    warn "所有源都取不到：$fs_rel"
+    warn "所有源都取不到：$fs_label"
     continue
   fi
 
@@ -583,11 +711,11 @@ while IFS= read -r fs_rel; do
       rm -f "$fs_tmp"
       fs_tmp=
       fs_same=$((fs_same + 1))
-      info "一致（sha256 相同）：${fs_rel}（源：${fs_used}）"
+      info "一致（sha256 相同）：${fs_label}（源：${fs_used}）"
       continue
     fi
     if [ "$fs_cmp" -eq 2 ]; then
-      warn "无法计算 sha256（缺 sha256sum / shasum / openssl），按更新处理：${fs_rel}"
+      warn "无法计算 sha256（缺 sha256sum / shasum / openssl），按更新处理：${fs_label}"
     fi
   fi
 
@@ -604,15 +732,15 @@ while IFS= read -r fs_rel; do
   if [ "$fs_exists" = '1' ]; then
     fs_updated=$((fs_updated + 1))
     if [ "$FORCE" = '1' ]; then
-      info "✓ 已覆盖（--force）：${fs_rel}（源：${fs_used}）"
+      info "✓ 已覆盖（--force）：${fs_label}（源：${fs_used}）"
     elif [ "$fs_cmp" -eq 2 ]; then
-      info "✓ 已更新：${fs_rel}（源：${fs_used}）"
+      info "✓ 已更新：${fs_label}（源：${fs_used}）"
     else
-      info "✓ 已更新（sha256 变化）：${fs_rel}（源：${fs_used}）"
+      info "✓ 已更新（sha256 变化）：${fs_label}（源：${fs_used}）"
     fi
   else
     fs_created=$((fs_created + 1))
-    info "✓ 新增：${fs_rel}（源：${fs_used}）"
+    info "✓ 新增：${fs_label}（源：${fs_used}）"
   fi
 done <<EOF
 $(selected)
@@ -620,7 +748,11 @@ EOF
 
 if [ "$CHECK_ONLY" = '1' ]; then
   if [ "$fs_missing" -ne 0 ]; then
-    warn "共 ${fs_missing} 个脚本缺失，可执行：sh $0"
+    if [ -n "$WITH" ]; then
+      warn "共 ${fs_missing} 个脚本缺失，可执行：sh $0 --with '${WITH}'"
+    else
+      warn "共 ${fs_missing} 个脚本缺失，可执行：sh $0"
+    fi
     exit 1
   fi
   info "脚本齐全（${fs_same} 个已存在；--check 不比对内容）"

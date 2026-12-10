@@ -9,7 +9,7 @@
       "gatewaySocket": "app.sock",
       "icon": "images/icon_{0}.png",
       "protocol": "",
-      "title": "飞牛音乐 Scrobble 代理",
+      "title": "音乐 Scrobble 代理",
       "type": "iframe",
       "url": "/app/fnmusic-sync"
     }
