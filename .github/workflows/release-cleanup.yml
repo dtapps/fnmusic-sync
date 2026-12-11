@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: 清理旧 nightly（只保留最近 3 个）
-        uses: dtapps/release-cleaner-action@v1.2.0
+        uses: dtapps/release-cleaner-action@v1.2.1
         with:
           mode: by_count
           keep: 3
