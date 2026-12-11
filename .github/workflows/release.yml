@@ -370,7 +370,7 @@ jobs:
           fetch_history: true # 浅克隆时是否尽力补全 Git 历史
       - name: 发布发版公告
         id: announce
-        uses: dtapps/release-announce-action@v1.1.0
+        uses: dtapps/release-announce-action@v1.1.1
         with:
           mode: discussions # 发布目标：`issue` / `discussions`
           version: ${{ steps.changelog.outputs.version }} # 本次发布版本号；通常取 release-changelog 的 `version` 输出
