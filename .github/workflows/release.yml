@@ -310,7 +310,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.1.1
+        uses: dtapps/release-changelog-action@v1.1.5
         with:
           mode: release
           version: ${{ needs.prepare.outputs.interior_version }}
@@ -361,7 +361,7 @@ jobs:
           fetch-depth: 0
       - name: 生成发版公告正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.1.1
+        uses: dtapps/release-changelog-action@v1.1.5
         with:
           mode: discussions # 输出模式：`changelog`（仅变更内容）/ `release`（完整 Release 正文）/ `issue`（发布信息 + 变更内容）/ `discussions`（同 `issue`）
           version: ${{ env.VERSION }} # 当前版本，接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-alpha.N`、`vX.Y.Z-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`；省略 `v` 时自动补齐
