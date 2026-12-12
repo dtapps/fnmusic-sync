@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
+	"golang.org/x/mod/semver"
 )
 
 // 仓库地址与 API 端点常量。
@@ -338,10 +339,38 @@ func downloadTo(client *http.Client, url, fileName string) (string, error) {
 	return tmpFile, nil
 }
 
-// HasUpdate 判断是否有新版本。
-// dev 视为未发布，强制更新；其余情况比较 tag 是否不同。
+// HasUpdate 判断是否有新版本：按 semver 比较，只有远端版本更高才算升级。
+//
+// 不能只比较 tag 字符串：当前是较新的预发布、远端是较旧的正式版时
+// （如 v0.1.35-rc.1 与 v0.1.34），字符串不等会被误判成「发现新版本」并触发降级。
+// dev 视为未发布，强制更新；tag 不是合法 semver（如时间戳版本）时退回字符串不等判断。
 func HasUpdate(latestTag string) bool {
-	return latestTag != buildinfo.Version || buildinfo.Version == "dev"
+	if buildinfo.Version == "dev" {
+		return true
+	}
+
+	latest := normalizeTag(latestTag)
+	current := normalizeTag(buildinfo.Version)
+	if latest == "" || current == "" {
+		return false
+	}
+
+	if semver.IsValid(latest) && semver.IsValid(current) {
+		return semver.Compare(latest, current) > 0
+	}
+
+	return latestTag != buildinfo.Version
+}
+
+// normalizeTag 统一 tag 形态：去掉 refs/tags/ 前缀与首尾空白，缺 v 前缀时补上，
+// 使 0.1.35-rc.1 与 v0.1.35-rc.1 能被 semver 视为同一版本。
+func normalizeTag(tag string) string {
+	tag = strings.TrimPrefix(strings.TrimSpace(tag), "refs/tags/")
+	if tag == "" || strings.HasPrefix(tag, "v") {
+		return tag
+	}
+
+	return "v" + tag
 }
 
 // DefaultHTTPClient 返回升级用的默认 HTTP 客户端（30s 超时）。

@@ -199,8 +199,15 @@ func TestHasUpdate(t *testing.T) {
 	}{
 		{name: "dev 强制更新", current: "dev", latest: "v1.0.0", want: true},
 		{name: "版本相同不更新", current: "v1.0.0", latest: "v1.0.0", want: false},
-		{name: "版本不同要更新", current: "v1.0.0", latest: "v1.1.0", want: true},
-		{name: "降级也算不同", current: "v1.1.0", latest: "v1.0.0", want: true},
+		{name: "缺 v 前缀视为同一版本", current: "0.1.32", latest: "v0.1.32", want: false},
+		{name: "版本更高要更新", current: "v1.0.0", latest: "v1.1.0", want: true},
+		{name: "远端更低不更新（不降级）", current: "v1.1.0", latest: "v1.0.0", want: false},
+		// 本次修复的核心场景：当前是更新的预发布，远端是较旧的正式版。
+		{name: "rc 高于较旧正式版", current: "v0.1.35-rc.1", latest: "v0.1.34", want: false},
+		{name: "正式版高于 rc", current: "v0.1.35-rc.1", latest: "v0.1.35", want: true},
+		{name: "rc1 升级到 rc2", current: "v0.1.35-rc.1", latest: "v0.1.35-rc.2", want: true},
+		{name: "nightly 日期更新", current: "v0.1.35-nightly.20260101", latest: "v0.1.35-nightly.20260102", want: true},
+		{name: "远端为空不提示", current: "v1.0.0", latest: "", want: false},
 	}
 
 	for _, tt := range tests {
