@@ -33,6 +33,7 @@ import (
 	"syscall"
 	"time"
 
+	"cnb.cool/dtapp/fnmusic-sync/internal/analytics"
 	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
 	"cnb.cool/dtapp/fnmusic-sync/internal/config"
 	"cnb.cool/dtapp/fnmusic-sync/internal/db"
@@ -417,19 +418,21 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		// 用户不存在配置时返回空配置
 		writeJSON(w, http.StatusOK, map[string]any{
-			"users":    map[string]any{},
-			"playback": cfg.Playback,
-			"playlist": cfg.Playlist,
-			"logging":  cfg.Logging,
+			"users":     map[string]any{},
+			"playback":  cfg.Playback,
+			"playlist":  cfg.Playlist,
+			"logging":   cfg.Logging,
+			"analytics": cfg.Analytics,
 		})
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"users":    map[string]any{user.Username: userCfg},
-		"playback": cfg.Playback,
-		"playlist": cfg.Playlist,
-		"logging":  cfg.Logging,
+		"users":     map[string]any{user.Username: userCfg},
+		"playback":  cfg.Playback,
+		"playlist":  cfg.Playlist,
+		"logging":   cfg.Logging,
+		"analytics": cfg.Analytics,
 	})
 }
 
@@ -728,6 +731,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Playback config.PlaybackConfig `json:"playback"`
 		Playlist config.PlaylistConfig `json:"playlist"`
 		Logging  config.LoggingConfig  `json:"logging"`
+		// Analytics 为可选字段：未传时不修改匿名统计开关（兼容旧前端）。
+		Analytics *config.AnalyticsConfig `json:"analytics"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "解析请求体失败: "+err.Error())
@@ -737,6 +742,16 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if err := config.SaveSettings(s.configPath, req.Playback, req.Playlist, req.Logging); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "保存设置失败: "+err.Error())
 		return
+	}
+
+	// 匿名统计开关：写回配置文件并即时生效（关闭时立刻停止连网）。
+	if req.Analytics != nil {
+		if err := config.SaveAnalytics(s.configPath, req.Analytics.Enabled); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "保存匿名统计设置失败: "+err.Error())
+			return
+		}
+		analytics.SetEnabled(req.Analytics.Enabled)
+		s.logger.Info("匿名统计开关已通过 Web UI 保存", "启用", req.Analytics.Enabled)
 	}
 
 	// 刷新内存缓存
@@ -1360,6 +1375,10 @@ func (s *Server) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.logger.Info("已触发官方后台升级，应用即将重启", "版本", latestTag)
+	analytics.Track(analytics.EventUpdateInstalled, map[string]any{
+		"from_version": buildinfo.Version,
+		"to_version":   latestTag,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"latest_version": latestTag,

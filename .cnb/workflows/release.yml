@@ -72,6 +72,8 @@
     - https://cnb.cool/dtapp/envs/-/blob/main/github.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/fnmusic-sync.yml
     - https://cnb.cool/dtapp/envs/-/blob/main/npc.yml
+    # 匿名使用统计（PostHog）密钥：POSTHOG_TOKEN / POSTHOG_PROJECT_ID
+    - https://cnb.cool/dtapp/envs/-/blob/main/posthog.yml
   # fpk 签名材料由 fnmusic-sync.yml（密钥仓库）注入：FNPACK_DEVELOPER_KEY /
   # FNPACK_DEVELOPER_CRT，以及可选的 FNPACK_REQUIRE_SIGN=1；未配置时打未签名包。
   env:

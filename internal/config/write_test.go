@@ -243,6 +243,39 @@ func TestSetLastFMCredentialsEmptyPathFails(t *testing.T) {
 	}
 }
 
+// 匿名统计默认关闭，写入后必须能热加载读到新值。
+func TestSaveAnalytics(t *testing.T) {
+	t.Parallel()
+
+	path := writeTempConfig(t)
+
+	if err := SaveAnalytics(path, true); err != nil {
+		t.Fatalf("SaveAnalytics: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if !cfg.Analytics.Enabled {
+		t.Error("SaveAnalytics(true) 未生效")
+	}
+
+	if err := SaveAnalytics(path, false); err != nil {
+		t.Fatalf("SaveAnalytics: %v", err)
+	}
+
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Analytics.Enabled {
+		t.Error("SaveAnalytics(false) 未生效")
+	}
+}
+
 func TestSaveSettingsAndLibrary(t *testing.T) {
 	t.Parallel()
 

@@ -116,6 +116,11 @@ export interface LibraryConfig {
   mbid_online_lookup?: boolean; // 本地无 MBID 时在线查 MusicBrainz 补全录音 MBID
 }
 
+// ===== 匿名使用统计 =====
+export interface AnalyticsConfig {
+  enabled?: boolean; // 是否上报匿名使用统计（默认 false）
+}
+
 // ===== 完整配置 =====
 export interface AppConfig {
   users?: Record<string, UserAccount>;
@@ -123,6 +128,7 @@ export interface AppConfig {
   playlist?: PlaylistConfig;
   logging?: LoggingConfig;
   library?: LibraryConfig;
+  analytics?: AnalyticsConfig;
 }
 
 // ===== 运行状态 =====

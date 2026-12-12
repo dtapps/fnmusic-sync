@@ -1,7 +1,7 @@
 appname                    = fnmusic-sync
 version                    = __VERSION__
-display_name               = 音乐 Scrobble 代理
-desc                       = fnOS 音乐 Last.fm / ListenBrainz 自动 scrobble 透明代理。接管 trim-music 的 unix socket，解析播放事件并推送到 Last.fm 与 ListenBrainz，同时支持智能歌单同步。
+display_name               = 飞牛音乐 Scrobble 代理
+desc                       = 飞牛 fnOS 音乐 Last.fm / ListenBrainz 自动 scrobble 透明代理。接管 trim-music 的 unix socket，解析播放事件并推送到 Last.fm 与 ListenBrainz，同时支持智能歌单同步。
 platform                   = __PLATFORM__
 source                     = thirdparty
 maintainer                 = liguangchun

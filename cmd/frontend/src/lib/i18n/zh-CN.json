@@ -123,6 +123,9 @@
     "title": "播放记录"
   },
   "settings": {
+    "analytics": "匿名使用统计",
+    "analytics_desc": "默认关闭。开启后仅上报匿名的启动与升级事件，用于改进产品；不收集任何用户信息或音乐数据。",
+    "analytics_enabled": "上报匿名统计",
     "auto_saving": "保存中...",
     "log_compress": "压缩历史日志",
     "log_enabled": "写入日志文件",

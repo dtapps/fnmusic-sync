@@ -68,6 +68,8 @@ builds:
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.RepoSource={{ envOrDefault "REPO_SOURCE" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.CnbToken={{ envOrDefault "CNB_TOKEN" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GithubToken={{ envOrDefault "GITHUB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogToken={{ envOrDefault "POSTHOG_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogProjectID={{ envOrDefault "POSTHOG_PROJECT_ID" "" }}'
 
   # fnOS 安装包模式（fpk）：带前端 Web UI
   - id: fnmusic-sync-fpk
@@ -95,6 +97,8 @@ builds:
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.RepoSource={{ envOrDefault "REPO_SOURCE" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.CnbToken={{ envOrDefault "CNB_TOKEN" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GithubToken={{ envOrDefault "GITHUB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogToken={{ envOrDefault "POSTHOG_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogProjectID={{ envOrDefault "POSTHOG_PROJECT_ID" "" }}'
 
 # UPX 默认开启（linux），关闭用 make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false。
 # 当前模板只构建 Linux；darwin / windows 不在本模板范围内。

@@ -25,6 +25,21 @@ func TestUserAgent(t *testing.T) {
 	}
 }
 
+func TestIsDev(t *testing.T) {
+	old := Version
+	t.Cleanup(func() { Version = old })
+
+	Version = "dev"
+	if !IsDev() {
+		t.Error("Version=dev 时 IsDev() 应为 true")
+	}
+
+	Version = "v1.2.3"
+	if IsDev() {
+		t.Error("注入正式版本号后 IsDev() 应为 false")
+	}
+}
+
 func TestIsSource(t *testing.T) {
 	tests := []struct {
 		source   string

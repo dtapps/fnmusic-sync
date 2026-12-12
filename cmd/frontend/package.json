@@ -7,11 +7,11 @@
     "@trimjs/web-app": "^0.7.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.12",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "clsx": "^2.1.1",
     "knip": "^6.55.0",
     "oxlint": "^1.97.0",
-    "postcss": "^8.5.34",
+    "postcss": "^8.5.35",
     "prettier": "^3.10.2",
     "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.60.2",
@@ -20,10 +20,10 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "name": "fnmusic-sync-frontend",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "build": "vite build",
     "deps:clean": "knip --fix",

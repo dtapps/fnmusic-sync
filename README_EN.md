@@ -31,6 +31,25 @@ It takes over Feiniu Music's (trim-music) communication link via a unix socket, 
 - **Self-upgrade**: `fnmusic-sync self-upgrade` auto-detects the system package manager (dpkg), downloads the matching package and installs it, then auto-restarts the service after upgrade.
 - **ListenBrainz recommended/stats-playlist sync**: Auto-syncs ListenBrainz's daily_jams, weekly_jams, weekly_exploration, year_discoveries and year_missed recommended playlists, plus the listening-stats-based top_recordings (most played) and recently_played (recently listened) to Feiniu Music.
 - **Last.fm smart-playlist sync**: Auto-generates top_tracks (most played), loved_tracks (red-heart favorites) and recent_tracks (recently played) playlists based on scrobble data.
+- **Anonymous usage analytics**: Optional and off by default; reports only anonymous startup / update events (PostHog). The fpk build exposes a toggle in the Web UI.
+
+## Anonymous Usage Analytics (PostHog)
+
+Optional anonymous usage analytics are built in (**off by default**): the fpk build can enable it in the Web UI under "Global Settings → Anonymous Usage Analytics"; non-fpk builds set `analytics.enabled` to `true` in `config.yaml` (hot-reloaded). It is used to understand version distribution and upgrade adoption, and **only the anonymous data below is reported — no user information or music data is collected**:
+
+- **Anonymous device ID**: An irreversible random ID derived from the machine fingerprint via one-way HMAC, used to distinguish devices; it is not stored in the app's data.
+- **Coarse geolocation**: PostHog derives country / region / city from the request source IP for GeoIP attribution; no precise coordinates.
+- **App identifier (app_name)**: Fixed to `fnmusic-sync`, used to distinguish apps / builds within the same PostHog instance.
+
+| Event              | When it fires              | Properties (all non-sensitive) |
+|--------------------|----------------------------|--------------------------------|
+| `app_started`      | Every startup              | Version, channel               |
+| `update_installed` | fpk build triggers upgrade | From version, to version       |
+
+Notes:
+
+- Turning the switch off immediately stops reporting and disconnects; development builds (version `dev`) and builds without an injected `PosthogToken` never report.
+- Data is reported to PostHog (`https://us.i.posthog.com`).
 
 ## How it works
 
@@ -267,6 +286,9 @@ logging:
   max_backups: 5 # keep only the latest 5 historical logs (0 = unlimited)
   max_age: 7 # keep historical logs for 7 days (0 = no time-based expiry)
   compress: true # auto gzip-compress historical logs (.gz)
+
+analytics:
+  enabled: false # anonymous usage analytics (PostHog), off by default
 ```
 
 | Section                                                 | Description                                                                                                                                                                                                   |
@@ -284,6 +306,7 @@ logging:
 | `users.<name>.listenbrainz.playlist.year_missed`        | Year of missed playlist ({year} auto-replaced)                                                                                                                                                                |
 | `users.<name>.listenbrainz.playlist.top_recordings`     | Most-played recordings playlist (based on ListenBrainz listening stats); optional `range`: week/month/quarter/half_year/year/all_time/this_year, default all_time                                             |
 | `logging`                                               | Log level and rotation policy (rotation size, backups kept, expiry days, whether to compress). Log path is fixed to `/var/log/fnmusic-sync/fnmusic-sync.log`, **directory and filename are not configurable** |
+| `analytics.enabled`                                     | Anonymous usage analytics switch (PostHog), off by default; the fpk build can also change it in the Web UI under "Global Settings"                                                                            |
 
 ### Last.fm authorization
 

@@ -45,6 +45,10 @@ func TestLoadMissingFileUsesDefaults(t *testing.T) {
 	if cfg.Logging.Level != "info" || cfg.Logging.MaxSize != 3 || cfg.Logging.MaxBackups != 5 {
 		t.Errorf("Logging 默认值异常: %+v", cfg.Logging)
 	}
+
+	if cfg.Analytics.Enabled {
+		t.Error("Analytics.Enabled 默认应为 false（匿名统计默认关闭）")
+	}
 }
 
 func TestLoadEmptyPathUsesDefaults(t *testing.T) {

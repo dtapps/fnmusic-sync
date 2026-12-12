@@ -27,6 +27,7 @@
   let logMaxBackups = $state(5);
   let logMaxAge = $state(7);
   let logCompress = $state(true);
+  let analyticsEnabled = $state(false);
 
   let saving = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,6 +80,7 @@
     logMaxBackups = log.max_backups ?? 5;
     logMaxAge = log.max_age ?? 7;
     logCompress = log.compress ?? true;
+    analyticsEnabled = cfg.analytics?.enabled ?? false;
     directories = cfg.library?.directories || [];
     libraryScanInterval = cfg.library?.scan_interval || '6h';
     libraryMbidOnlineLookup = cfg.library?.mbid_online_lookup ?? false;
@@ -111,6 +113,7 @@
           max_age: parseInt(String(logMaxAge)) || 0,
           compress: logCompress,
         },
+        analytics: { enabled: analyticsEnabled },
       };
       await saveSettings(settings);
       await reloadConfig();
@@ -292,6 +295,15 @@
   </Card>
 
   {#if $currentUser.isAdmin}
+    <Card>
+      <h2 class="text-base font-semibold mb-4">{$_('settings.analytics')}</h2>
+      <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <label class="text-xs font-medium sm:min-w-[120px]">{$_('settings.analytics_enabled')}</label>
+        <Switch bind:checked={analyticsEnabled} onchange={scheduleSave} />
+        <span class="text-xs text-muted-foreground">{$_('settings.analytics_desc')}</span>
+      </div>
+    </Card>
+
     <Card>
       <div class="flex items-center justify-between gap-2 mb-4">
         <h2 class="text-base font-semibold">{$_('library.title')}</h2>

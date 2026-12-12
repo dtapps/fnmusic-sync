@@ -178,6 +178,12 @@ logging:
   max_age: 7 # 历史日志保留 7 天（0 = 不按时间过期）
   compress: true # 切割后的历史日志自动 gzip 压缩（.gz）
 
+# 匿名使用统计（PostHog），默认关闭。
+# 仅当构建时注入了 PosthogToken 且这里 enabled=true 时才上报；数据匿名（机器指纹），
+# 不收集任何用户信息或音乐数据。fpk 版也可在 Web UI「全局设置 - 匿名使用统计」中开关。
+analytics:
+  enabled: false
+
 
 # 用户状态（是否启用各平台、累计推送次数、最近推送时间、用户列表与平台绑定）
 # 由程序自动维护在内置数据库 state.db 中（路径由运行模式自动决定），无需在此手写。

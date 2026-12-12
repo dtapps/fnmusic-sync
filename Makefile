@@ -27,6 +27,9 @@ BINARY_NAME = fnmusic-sync
 # 前端项目目录
 FRONTEND_DIR = cmd/frontend
 
+# 前端依赖源（默认官方源；国内镜像可能缺包导致 404，可用 NPM_REGISTRY=... 覆盖）
+NPM_REGISTRY ?= https://registry.npmjs.org
+
 # 后端项目目录
 BACKEND_DIR = cmd/fnmusic-sync
 
@@ -62,7 +65,7 @@ deps-go:
 .PHONY: deps-node
 deps-node:
 	@echo "[Deps] 安装前端依赖..."
-	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline
+	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline --registry=$(NPM_REGISTRY)
 
 # 更新全部依赖
 # --latest (无视版本限制，强制升最新)
@@ -82,14 +85,14 @@ update-deps-go:
 .PHONY: update-deps-node
 update-deps-node:
 	@echo "[Deps] 更新前端依赖..."
-	pnpm --dir $(FRONTEND_DIR) update --latest
+	pnpm --dir $(FRONTEND_DIR) update --latest --registry=$(NPM_REGISTRY)
 	pnpm --dir $(FRONTEND_DIR) prune
 
 # 更新 pnpm 自身的版本锁定（package.json 的 packageManager 字段）
 .PHONY: update-deps-pnpm
 update-deps-pnpm:
 	@echo "[Deps] 更新 pnpm 版本锁定..."
-	@latest="$$(npm view pnpm version)"; \
+	@latest="$$(npm view pnpm version --registry=$(NPM_REGISTRY))"; \
 	echo "[Deps] packageManager → pnpm@$${latest}"; \
 	pnpm --dir $(FRONTEND_DIR) pkg set packageManager=pnpm@$${latest}
 
@@ -98,7 +101,7 @@ update-deps-pnpm:
 deps-clean:
 	@echo "[Deps] 删除未使用的依赖..."
 	pnpm --dir $(FRONTEND_DIR) run deps:clean
-	pnpm --dir $(FRONTEND_DIR) install --lockfile-only
+	pnpm --dir $(FRONTEND_DIR) install --lockfile-only --registry=$(NPM_REGISTRY)
 	pnpm --dir $(FRONTEND_DIR) prune
 
 # 生成 sqlc 持久化代码（需要 sqlc：go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest）
@@ -431,13 +434,13 @@ STRICT_CHECKS ?= $(if $(filter true,$(CI)),0,1)
 .PHONY: check-node-install
 check-node-install:
 	@echo "[Check] -> 同步前端依赖 (确保环境一致)..."
-	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline
+	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline --registry=$(NPM_REGISTRY)
 
 # 检查前端安全漏洞 (仅高危阻断)
 .PHONY: check-node-audit
 check-node-audit:
 	@echo "[Check] -> 检查前端安全漏洞 (仅高危阻断)..."
-	pnpm --dir $(FRONTEND_DIR) audit --production --audit-level high --registry=https://registry.npmjs.org
+	pnpm --dir $(FRONTEND_DIR) audit --production --audit-level high --registry=$(NPM_REGISTRY)
 
 # 检查前端过时依赖
 .PHONY: check-node-outdated
@@ -446,10 +449,16 @@ check-node-outdated:
 	# 「有新版可用」不该卡住流水线：流水线里降级为提示，本地仍按 STRICT_CHECKS 失败。
 	@echo "[Check] -> 检查前端过时依赖..."
 	@if [ "$(STRICT_CHECKS)" = "1" ]; then \
-		pnpm --dir $(FRONTEND_DIR) outdated; \
+		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY); \
 	else \
-		pnpm --dir $(FRONTEND_DIR) outdated || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"; \
+		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY) || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"; \
 	fi
+
+# 运行前端 lint（TypeScript 类型检查 + oxlint）
+.PHONY: check-node-lint
+check-node-lint:
+	@echo "[Check] -> 运行前端 lint (类型检查 + oxlint)..."
+	pnpm --dir $(FRONTEND_DIR) run lint
 
 # 检测前端未使用的依赖 (knip)
 .PHONY: check-node-knip
@@ -575,11 +584,12 @@ junit-node:
 .PHONY: fetch-scripts
 fetch-scripts:
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh --with release,fpk
+	sh scripts/ci/fetch-scripts.sh --with fpk
 
 # 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
 .PHONY: update-fetch-scripts
 update-fetch-scripts:
+	mkdir -p scripts/ci
 	@platform=default; \
 	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
 		platform=github; \

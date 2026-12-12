@@ -16,6 +16,7 @@
 #   sh scripts/ci/fetch-scripts.sh --npm-version 0.0.1-nightly.20261126  # 指定 npm 包版本或 dist-tag
 #   sh scripts/ci/fetch-scripts.sh --no-fallback      # 只用起点源，失败不换源
 #   sh scripts/ci/fetch-scripts.sh --with release     # 额外拉发布脚本（generate-*.sh）
+#   sh scripts/ci/fetch-scripts.sh --with skill       # 额外拉 skill 版本号同步脚本
 #   sh scripts/ci/fetch-scripts.sh --with fpk         # 额外拉 fpk 打包脚本
 #   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本
 #   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 fpk + wails3 全部脚本
@@ -59,9 +60,9 @@
 #
 # with 分组（基础清单始终下载，--with 只在其上追加）：
 #   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
+#   skill       额外下载 scripts/ci/sync-skill-version.sh（同步 skills/*/SKILL.md 的 version）
 #   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
-#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 merge-wails3-artifacts.sh /
-#               package-wails3.sh / wails3-config.sh → scripts/goreleaser/ 下
+#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 sync-wails3-version.sh sync-wails3-ldflags.sh → scripts/goreleaser/ 下
 #   goreleaser  等价于 fpk + wails3（组合写法：--with release,goreleaser）
 # 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
 #       只能从四个仓库源取；四个仓库源全不可达时这几项会失败，基础清单不受影响。
@@ -127,23 +128,30 @@ manifest_base() {
 scripts/format.sh
 scripts/lib.sh
 scripts/get-build-time.sh
-scripts/ci/delete-release.sh
-scripts/ci/describe-artifact.sh
-scripts/ci/render-ci-notice.sh
-scripts/ci/goreleaser-config.sh
 EOF
 }
 
 # 发布相关的三个校验元数据脚本（以前在基础清单里，现在按需拉取）
 group_release() {
   cat <<'EOF'
+scripts/ci/delete-release.sh
+scripts/ci/describe-artifact.sh
+scripts/ci/render-ci-notice.sh
+scripts/ci/goreleaser-config.sh
 scripts/ci/generate-sha256sums.sh
 scripts/ci/generate-build-time.sh
 scripts/ci/generate-git-commit.sh
 EOF
 }
 
-# skill 脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
+# 通用 skill 版本号同步脚本：源路径与落盘路径一致，放在 scripts/ci/ 下
+group_skill() {
+  cat <<'EOF'
+scripts/ci/sync-skill-version.sh
+EOF
+}
+
+# 打包类 skill 脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
 group_fpk() {
   cat <<'EOF'
 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh:scripts/goreleaser/package-fpk.sh
@@ -152,9 +160,8 @@ EOF
 
 group_wails3() {
   cat <<'EOF'
-skills/goreleaser-packaging-spec-wails3/scripts/merge-wails3-artifacts.sh:scripts/goreleaser/merge-wails3-artifacts.sh
-skills/goreleaser-packaging-spec-wails3/scripts/package-wails3.sh:scripts/goreleaser/package-wails3.sh
-skills/goreleaser-packaging-spec-wails3/scripts/wails3-config.sh:scripts/goreleaser/wails3-config.sh
+skills/goreleaser-packaging-spec-wails3/scripts/sync-wails3-version.sh:scripts/goreleaser/sync-wails3-version.sh
+skills/goreleaser-packaging-spec-wails3/scripts/sync-wails3-ldflags.sh:scripts/goreleaser/sync-wails3-ldflags.sh
 EOF
 }
 
@@ -163,6 +170,9 @@ manifest() {
   manifest_base
   case " $WITH " in
     *' release '*) group_release ;;
+  esac
+  case " $WITH " in
+    *' skill '*) group_skill ;;
   esac
   case " $WITH " in
     *' fpk '*) group_fpk ;;
@@ -207,13 +217,13 @@ append_with() {
           esac
         done
         ;;
-      release | fpk | wails3)
+      release | skill | fpk | wails3)
         case " $WITH " in
           *" $aw_item "*) ;;
           *) WITH="${WITH}${WITH:+ }$aw_item" ;;
         esac
         ;;
-      *) die "未知的 with 分组：${aw_item}（可用 release / fpk / wails3 / goreleaser）" ;;
+      *) die "未知的 with 分组：${aw_item}（可用 release / skill / fpk / wails3 / goreleaser）" ;;
     esac
   done
 }
@@ -267,12 +277,12 @@ while [ $# -gt 0 ]; do
       ;;
     --with)
       [ "$#" -ge 2 ] && [ -n "$2" ] \
-        || die "--with 需要一个值：release / fpk / wails3 / goreleaser"
+        || die "--with 需要一个值：release / skill / fpk / wails3 / goreleaser"
       append_with "$2"
       shift 2
       ;;
     --with=*)
-      [ -n "${1#--with=}" ] || die "--with 需要一个值：release / fpk / wails3 / goreleaser"
+      [ -n "${1#--with=}" ] || die "--with 需要一个值：release / skill / fpk / wails3 / goreleaser"
       append_with "${1#--with=}"
       shift
       ;;

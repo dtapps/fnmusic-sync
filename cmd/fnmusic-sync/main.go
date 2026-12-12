@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"cnb.cool/dtapp/fnmusic-sync/internal/analytics"
 	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
 	"cnb.cool/dtapp/fnmusic-sync/internal/config"
 	"cnb.cool/dtapp/fnmusic-sync/internal/datadb"
@@ -141,6 +142,11 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 		return check(context.Background(), listen, upstream, p, logger)
 	}
 
+	// 匿名使用统计：初始化匿名设备 ID，退出时冲刷并关闭 client。
+	// 是否真正上报由 buildinfo.PosthogToken、构建模式与配置 analytics.enabled 共同决定。
+	analytics.Init(logger)
+	defer analytics.Close()
+
 	// 打开持久化数据库（sqlite，modernc 纯 Go 驱动）。
 	// 复用 state 路径，仅把扩展名换成 .db。state.db 存运营状态（users / playback_log /
 	// sync_log / run_status），MBID 等「数据」单独放在同目录的 data.db。
@@ -214,6 +220,8 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 		levelVar.Set(parseLevel(c))
 		captureEnabled.Store(debug || isDebugEnv())
 		playlistSync.UpdateConfig(c)
+		// 匿名统计开关与配置文件保持一致（热更新 / Web UI 保存后即时生效）。
+		analytics.SetEnabled(c.Analytics.Enabled)
 
 		for name, u := range c.Users {
 			logger.Info("用户配置",
@@ -225,6 +233,9 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 	}
 
 	applyConfig(appCfg)
+
+	// 启动即上报匿名使用统计（未开启时内部自动 no-op，仅打印状态日志）。
+	analytics.AppStarted(buildinfo.Version, "release")
 
 	// 监听配置文件变化，热更新（修改 users 凭证 / 日志级别无需重启）。
 	if err := config.Watch(

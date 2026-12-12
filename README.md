@@ -31,6 +31,25 @@
 - **自升级**：`fnmusic-sync self-upgrade` 自动检测系统包管理器（dpkg），下载对应安装包并安装，升级后自动重启服务。
 - **ListenBrainz 推荐/统计歌单同步**：自动同步 ListenBrainz 的 daily_jams、weekly_jams、weekly_exploration、year_discoveries、year_missed 推荐歌单，以及基于收听统计的 top_recordings（最常听）、recently_played（最近在听）到飞牛音乐。
 - **Last.fm 智能歌单同步**：基于 scrobble 数据自动生成 top_tracks（最常听）、loved_tracks（红心收藏）、recent_tracks（最近播放）、weekly_charts（本周榜单）歌单。
+- **匿名使用统计**：可选且默认关闭，仅上报匿名的启动 / 升级事件（PostHog），fpk 版可在 Web UI 开关。
+
+## 匿名使用统计（PostHog）
+
+内置可选的匿名使用统计（**默认关闭**）：fpk 版在 Web UI「全局设置 → 匿名使用统计」开启；非 fpk 版把 `config.yaml` 的 `analytics.enabled` 改为 `true`（热加载生效）。用于了解版本分布与升级情况，**仅上报下列匿名数据，不采集任何用户信息或音乐数据**：
+
+- **匿名设备标识**：由机器指纹经 HMAC 单向派生的不可逆随机 ID，用于区分独立设备；不保存在应用数据里。
+- **地理位置（粗粒度）**：PostHog 按上报请求的来源 IP 做 GeoIP 归属（国家 / 地区 / 城市），不含精确坐标。
+- **应用标识（app_name）**：固定为 `fnmusic-sync`，用于在同一 PostHog 实例区分不同应用 / 构建。
+
+| 事件               | 触发时机           | 附带属性（均非敏感） |
+|--------------------|--------------------|----------------------|
+| `app_started`      | 每次启动           | 版本、渠道           |
+| `update_installed` | fpk 版触发在线升级 | 原版本、目标版本     |
+
+说明：
+
+- 关闭开关后立即停止上报并断开连接；开发构建（版本号 `dev`）、未注入 `PosthogToken` 的构建均不会上报。
+- 数据经 PostHog（`https://us.i.posthog.com`）上报。
 
 ## 工作原理
 
@@ -276,6 +295,9 @@ logging:
   max_backups: 5 # 只保留最近 5 份历史日志（0 = 不限份数）
   max_age: 7 # 历史日志保留 7 天（0 = 不按时间过期）
   compress: true # 历史日志自动 gzip 压缩（.gz）
+
+analytics:
+  enabled: false # 匿名使用统计（PostHog），默认关闭
 ```
 
 | 段                                                      | 说明                                                                                                                                          |
@@ -295,6 +317,7 @@ logging:
 | `users.<name>.listenbrainz.playlist.recently_played`    | 最近在听歌单（基于 ListenBrainz listens 收听记录）                                                                                            |
 | `users.<name>.lastfm.playlist.weekly_charts`            | 本周曲目榜单（Last.fm weeklytrackchart）                                                                                                      |
 | `logging`                                               | 日志级别与轮转策略（切割大小、保留份数、过期天数、是否压缩）。日志路径固定为 `/var/log/fnmusic-sync/fnmusic-sync.log`，**目录与文件名不可配** |
+| `analytics.enabled`                                     | 匿名使用统计开关（PostHog），默认关闭；fpk 版也可在 Web UI「全局设置」中修改                                                                  |
 
 ### Last.fm 授权
 

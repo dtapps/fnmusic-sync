@@ -38,9 +38,21 @@ var CnbToken = ""
 // GitHub API 在无 Token 时也可使用（有速率限制），因此可以为空。
 var GithubToken = ""
 
+// PosthogToken PostHog 项目 API Key，由 Makefile 通过 -ldflags 注入。
+// 为空时不上报统计事件。
+var PosthogToken = ""
+
+// PosthogProjectID PostHog 项目 ID，由 Makefile 通过 -ldflags 注入。
+var PosthogProjectID = ""
+
 // UserAgent 返回上报给第三方服务的 User-Agent（含版本号）。
 func UserAgent() string {
 	return "cnb.cool/dtapp/fnmusic-sync/" + Version
+}
+
+// IsDev 返回当前是否为本地开发构建（未通过 -ldflags 注入版本号）。
+func IsDev() bool {
+	return Version == "dev"
 }
 
 // IsCNB 返回当前二进制是否由 CNB 平台构建发布。

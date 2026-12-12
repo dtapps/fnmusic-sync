@@ -123,6 +123,9 @@
     "title": "Playback History"
   },
   "settings": {
+    "analytics": "Anonymous Usage Analytics",
+    "analytics_desc": "Off by default. When enabled, only anonymous startup and update events are reported to improve the product; no user information or music data is collected.",
+    "analytics_enabled": "Report anonymous analytics",
     "auto_saving": "Saving...",
     "log_compress": "Compress Archived Logs",
     "log_enabled": "Write to log file",

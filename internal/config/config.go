@@ -20,6 +20,16 @@ type Config struct {
 	Logging  LoggingConfig          `mapstructure:"logging" json:"logging"`
 	// Library 本地音乐文件目录配置：解析音频标签获取 MBID，建立「MBID ↔ 飞牛 GUID」映射。
 	Library LibraryConfig `mapstructure:"library" json:"library"`
+	// Analytics 匿名使用统计配置（默认关闭）。
+	Analytics AnalyticsConfig `mapstructure:"analytics" json:"analytics"`
+}
+
+// AnalyticsConfig 匿名使用统计（PostHog）配置。
+// 默认关闭：只有用户显式打开后才会上报，且还需构建时注入 PosthogToken。
+// fpk 版可在 Web UI 的「匿名统计」开关中修改，非 fpk 版直接编辑本文件（热加载生效）。
+type AnalyticsConfig struct {
+	// Enabled 是否上报匿名使用统计。
+	Enabled bool `mapstructure:"enabled" json:"enabled"`
 }
 
 // LibraryConfig 本地音乐文件目录配置。
@@ -536,6 +546,26 @@ func SaveLibrary(path string, dirs []string, scanInterval string, mbidOnlineLook
 	return v.WriteConfig()
 }
 
+// SaveAnalytics 保存匿名使用统计开关到配置文件并持久化。
+// 仅更新 analytics.enabled，不影响 users / playback / playlist / logging 等其他配置项。
+func SaveAnalytics(path string, enabled bool) error {
+	if path == "" {
+		return fmt.Errorf("配置文件路径为空，无法写入")
+	}
+
+	v := viper.New()
+	v.SetConfigFile(path)
+	v.SetConfigType("yaml")
+
+	if err := v.ReadInConfig(); err != nil {
+		return fmt.Errorf("读取配置文件 %s 失败: %w", path, err)
+	}
+
+	v.Set("analytics.enabled", enabled)
+
+	return v.WriteConfig()
+}
+
 // SetListenBrainzUsername 把指定用户的 ListenBrainz 用户名写回配置文件并持久化。
 // 在启动时对"已启用但缺 username"的用户自动调用 /1/validate-token 获取用户名后写入。
 func SetListenBrainzUsername(path, feiniuUsername, lbUsername string) error {
@@ -569,6 +599,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("logging.compress", true)
 	v.SetDefault("library.scan_interval", "6h")
 	v.SetDefault("library.mbid_online_lookup", false)
+	// 匿名统计默认关闭，必须由用户显式打开。
+	v.SetDefault("analytics.enabled", false)
 }
 
 // DefaultLogging 返回日志默认值（配置文件缺失或读取失败时的兜底），
