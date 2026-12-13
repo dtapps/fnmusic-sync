@@ -5,9 +5,11 @@ go 1.27.4
 ignore ./cmd/frontend
 
 require (
+	cnb.cool/cnb/sdk/go-cnb v1.29.15
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/google/go-github/v93 v93.0.0
 	github.com/kardianos/service v1.3.0
 	github.com/posthog/posthog-go v1.44.1
 	github.com/spf13/cobra v1.10.2
@@ -22,6 +24,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
+	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

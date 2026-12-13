@@ -5,7 +5,8 @@
 package updater
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"cnb.cool/cnb/sdk/go-cnb/cnb"
 	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
+	"github.com/google/go-github/v93/github"
 	"golang.org/x/mod/semver"
 )
 
@@ -23,13 +26,15 @@ const (
 	RepoBaseCNB    = "https://cnb.cool/dtapp/fnmusic-sync"
 	RepoBaseGitHub = "https://github.com/dtapps/fnmusic-sync"
 
-	cnbRepoPath    = "dtapp/fnmusic-sync"
-	githubRepoPath = "dtapps/fnmusic-sync"
+	cnbRepoPath = "dtapp/fnmusic-sync"
 
-	cnbReleaseListURL = "https://api.cnb.cool/" + cnbRepoPath + "/-/releases?page=1&page_size=20"
+	githubOwner = "dtapps"
+	githubRepo  = "fnmusic-sync"
+
+	// releasePerPage 单次拉取的 release 条数，两个平台保持一致。
 	// 不用 /releases/latest：它虽然天然排除 prerelease，但只在「平台标记」正确时成立。
 	// 拿列表才能同时看到 prerelease 与 draft 两个字段，也才能做「字段 + tag 后缀」的并集判断。
-	ghReleaseListURL = "https://api.github.com/repos/" + githubRepoPath + "/releases?per_page=20"
+	releasePerPage = 20
 
 	// 下载中转服务：在原始下载链接前拼接，GET 计数并跳转源站。
 	// 两个来源（cnb / github）统一走 dl-stats.dtapp.net —— 它是
@@ -46,16 +51,6 @@ var noRelayFiles = map[string]bool{
 	"BUILD_TIME": true,
 }
 
-// cnbReleaseItem CNB API releases 列表项。
-type cnbReleaseItem struct {
-	TagName     string `json:"tag_name"`
-	Name        string `json:"name"`
-	Prerelease  bool   `json:"prerelease"`
-	Draft       bool   `json:"draft"`
-	PublishedAt string `json:"published_at"`
-	IsLatest    bool   `json:"is_latest"`
-}
-
 // RepoBase 根据构建来源返回对应的仓库 Web 地址。
 func RepoBase() string {
 	switch buildinfo.RepoSource {
@@ -68,8 +63,8 @@ func RepoBase() string {
 
 // FetchLatestTag 从对应平台获取最新 release tag。
 //
-// CNB 使用 API 接口（需要 Bearer Token 鉴权），
-// GitHub 使用 API 接口（Token 可选，为空时受速率限制）。
+// CNB 通过官方 SDK cnb.cool/cnb/sdk/go-cnb 调用（需要访问令牌），
+// GitHub 通过官方 SDK github.com/google/go-github 调用（Token 可选，为空时受速率限制）。
 //
 // CNB Token 为空时返回错误，提示用户手动下载。
 func FetchLatestTag(client *http.Client) (string, error) {
@@ -109,33 +104,22 @@ func selectTag(cands []releaseCandidate, allowPre bool) string {
 	return fallback
 }
 
-// fetchLatestTagGitHub 从 GitHub API 获取最新 release tag。
+// fetchLatestTagGitHub 通过 go-github SDK 获取最新 release tag。
 func fetchLatestTagGitHub(client *http.Client) (string, error) {
-	req, err := http.NewRequest("GET", ghReleaseListURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("创建请求失败: %w", err)
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	opts := []github.ClientOptionsFunc{github.WithHTTPClient(client)}
 	if buildinfo.GithubToken != "" {
-		req.Header.Set("Authorization", "Bearer "+buildinfo.GithubToken)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("无法连接到 GitHub: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("GitHub API 返回 %d: %s", resp.StatusCode, string(body))
+		opts = append(opts, github.WithAuthToken(buildinfo.GithubToken))
 	}
 
-	var releases []struct {
-		TagName    string `json:"tag_name"`
-		Prerelease bool   `json:"prerelease"`
-		Draft      bool   `json:"draft"`
+	gh, err := github.NewClient(opts...)
+	if err != nil {
+		return "", fmt.Errorf("初始化 GitHub 客户端失败: %w", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return "", fmt.Errorf("解析 GitHub API 响应失败: %w", err)
+
+	releases, _, err := gh.Repositories.ListReleases(
+		context.Background(), githubOwner, githubRepo, &github.ListOptions{PerPage: releasePerPage})
+	if err != nil {
+		return "", githubAPIError(err)
 	}
 
 	cands := make([]releaseCandidate, 0, len(releases))
@@ -148,6 +132,22 @@ func fetchLatestTagGitHub(client *http.Client) (string, error) {
 		return "", fmt.Errorf("GitHub 上暂无任何发布版本")
 	}
 	return tag, nil
+}
+
+// githubAPIError 把 SDK 返回的错误归一成中文提示：
+// API 层错误保留状态码，其余（DNS、超时等）按连接失败处理。
+func githubAPIError(err error) error {
+	var apiErr *github.ErrorResponse
+	if errors.As(err, &apiErr) && apiErr.Response != nil {
+		return fmt.Errorf("GitHub API 返回 %d: %s", apiErr.Response.StatusCode, apiErr.Message)
+	}
+
+	var rateErr *github.RateLimitError
+	if errors.As(err, &rateErr) && rateErr.Response != nil {
+		return fmt.Errorf("GitHub API 返回 %d: %s", rateErr.Response.StatusCode, rateErr.Message)
+	}
+
+	return fmt.Errorf("无法连接到 GitHub: %w", err)
 }
 
 // isPrereleaseTag 判断 tag 是不是预发布，依据是 semver 的 `-<prerelease>` 段：
@@ -192,35 +192,31 @@ func allowPrerelease() bool {
 	return buildinfo.Version == "dev" || isPrereleaseTag(buildinfo.Version)
 }
 
-// fetchLatestTagCNB 从 CNB API 获取最新 release tag。
+// fetchLatestTagCNB 通过 go-cnb SDK 获取最新 release tag。
 func fetchLatestTagCNB(client *http.Client) (string, error) {
 	if buildinfo.CnbToken == "" {
 		return "", fmt.Errorf("CNB 访问令牌未配置，暂时无法自动升级，请前往 %s 手动下载", RepoBaseCNB)
 	}
 
-	req, err := http.NewRequest("GET", cnbReleaseListURL, nil)
+	cnbClient := cnb.NewClient(client).WithAuthToken(buildinfo.CnbToken)
+	releases, resp, err := cnbClient.Releases.ListReleases(
+		context.Background(), cnbRepoPath,
+		&cnb.ListReleasesOptions{Page: 1, PageSize: releasePerPage})
 	if err != nil {
-		return "", fmt.Errorf("创建请求失败: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+buildinfo.CnbToken)
+		// SDK 在错误分支不关闭响应体，这里补上，避免连接泄漏
+		if resp != nil && resp.Response != nil {
+			_ = resp.Body.Close()
+		}
+		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusUnauthorized {
+			return "", fmt.Errorf("CNB 访问令牌无效或已过期，请前往 %s 手动下载", RepoBaseCNB)
+		}
 
-	resp, err := client.Do(req)
-	if err != nil {
+		var apiErr *cnb.ErrorResponse
+		if errors.As(err, &apiErr) && apiErr.Response != nil {
+			return "", fmt.Errorf("CNB API 返回 %d: %s", apiErr.Response.StatusCode, apiErr.ErrMsg)
+		}
+
 		return "", fmt.Errorf("无法连接到 CNB: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return "", fmt.Errorf("CNB 访问令牌无效或已过期，请前往 %s 手动下载", RepoBaseCNB)
-	}
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("CNB API 返回 %d: %s", resp.StatusCode, string(body))
-	}
-
-	var releases []cnbReleaseItem
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return "", fmt.Errorf("解析 CNB API 响应失败: %w", err)
 	}
 	if len(releases) == 0 {
 		return "", fmt.Errorf("CNB 上暂无任何发布版本")

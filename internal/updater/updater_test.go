@@ -240,7 +240,7 @@ func TestFetchLatestTagGitHub_OK(t *testing.T) {
 		t.Errorf("请求地址异常（应为 releases 列表而非 /latest）: %s", uri)
 	}
 
-	if gotReq.Header.Get("Accept") != "application/vnd.github+json" {
+	if gotReq.Header.Get("Accept") != "application/vnd.github.v3+json" {
 		t.Errorf("Accept 头 = %q", gotReq.Header.Get("Accept"))
 	}
 }
@@ -399,7 +399,7 @@ func TestFetchLatestTagCNB_PickLatest(t *testing.T) {
 		t.Errorf("tag = %q, want v2.0.0（应优先 is_latest）", tag)
 	}
 
-	if got := gotReq.Header.Get("Authorization"); got != "Bearer cnb-token" {
+	if got := gotReq.Header.Get("Authorization"); got != "token cnb-token" {
 		t.Errorf("Authorization = %q", got)
 	}
 }
