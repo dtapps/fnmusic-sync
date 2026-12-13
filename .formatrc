@@ -47,9 +47,7 @@ JSON_EXCLUDES=(
 # - 它保留注释、无引号 key、尾逗号；-t 表示多行时保留尾逗号；
 # - 只收显式文件路径，不做目录扫描。
 JSON5FMT_ARGS=(-t)
-JSON5_TARGETS=(
-  ".github/renovate.json5"
-)
+JSON5_TARGETS=()
 JSON5_EXCLUDES=()
 
 # SQL：参数（-l 指定方言）、文件名匹配、目标、排除

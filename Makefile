@@ -86,7 +86,7 @@ update-deps-go:
 update-deps-node:
 	@echo "[Deps] 更新前端依赖..."
 	pnpm --dir $(FRONTEND_DIR) update --latest --registry=$(NPM_REGISTRY)
-	pnpm --dir $(FRONTEND_DIR) prune
+	pnpm --dir $(FRONTEND_DIR) prune --registry=$(NPM_REGISTRY)
 
 # 更新 pnpm 自身的版本锁定（package.json 的 packageManager 字段）
 .PHONY: update-deps-pnpm
@@ -94,7 +94,7 @@ update-deps-pnpm:
 	@echo "[Deps] 更新 pnpm 版本锁定..."
 	@latest="$$(npm view pnpm version --registry=$(NPM_REGISTRY))"; \
 	echo "[Deps] packageManager → pnpm@$${latest}"; \
-	pnpm --dir $(FRONTEND_DIR) pkg set packageManager=pnpm@$${latest}
+	pnpm --dir $(FRONTEND_DIR) pkg set packageManager=pnpm@$${latest} --registry=$(NPM_REGISTRY)
 
 # 删除未使用的依赖：knip --fix 把它们从 package.json 摘掉，
 .PHONY: deps-clean
@@ -102,7 +102,7 @@ deps-clean:
 	@echo "[Deps] 删除未使用的依赖..."
 	pnpm --dir $(FRONTEND_DIR) run deps:clean
 	pnpm --dir $(FRONTEND_DIR) install --lockfile-only --registry=$(NPM_REGISTRY)
-	pnpm --dir $(FRONTEND_DIR) prune
+	pnpm --dir $(FRONTEND_DIR) prune --registry=$(NPM_REGISTRY)
 
 # 生成 sqlc 持久化代码（需要 sqlc：go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest）
 # internal/db 生成运营状态表（state.db），internal/datadb 生成数据表（data.db，MBID 映射）。
@@ -567,14 +567,14 @@ cover-go-cobertura: cover-go
 .PHONY: cover-node
 cover-node:
 	@echo "[Coverage] 前端覆盖率 → $(NODE_COVER_LCOV)"
-	cd $(NODE_DIR) && $(NODE_VITEST_ENV) pnpm exec vitest run --coverage
+	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --coverage
 
 # 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝对路径避开 vitest root 的相对路径歧义
 .PHONY: junit-node
 junit-node:
 	@echo "[Coverage] 前端 JUnit → $(NODE_JUNIT_XML)"
 	@mkdir -p $(NODE_COVER_DIR)
-	cd $(NODE_DIR) && $(NODE_VITEST_ENV) pnpm exec vitest run --reporter=junit --outputFile=$(CURDIR)/$(NODE_JUNIT_XML)
+	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --reporter=junit --outputFile=$(CURDIR)/$(NODE_JUNIT_XML)
 
 #####################
 ## 同步 相关
