@@ -109,8 +109,18 @@
     # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
     # VERSION_BASE / VERSION_PKG / VERSION_CHANNEL 在下方校验 stage 里消费。
     - name: 打包 Linux 产物（deb/fpk）
-      script: VERSION=${INTERIOR_TAG} GORELEASER_CURRENT_TAG=${INTERIOR_TAG} REPO_SOURCE=cnb CNB_TOKEN="$UPDATE_TOKEN" make
-        goreleaser-release
+      env:
+        VERSION: ${INTERIOR_TAG}
+        REPO_SOURCE: cnb
+        CNB_TOKEN: $UPDATE_TOKEN
+        # fpk 签名材料；未配置时仍打未签名包，FNPACK_REQUIRE_SIGN=1 可强制失败。
+        FNPACK_DEVELOPER_KEY: ${FNPACK_DEVELOPER_KEY}
+        FNPACK_DEVELOPER_CRT: ${FNPACK_DEVELOPER_CRT}
+        FNPACK_REQUIRE_SIGN: ${FNPACK_REQUIRE_SIGN}
+        # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
+        POSTHOG_TOKEN: ${POSTHOG_TOKEN}
+        POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID}
+      script: make goreleaser-release
 
     - name: 生成 Release 正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
