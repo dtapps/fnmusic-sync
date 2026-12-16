@@ -28,7 +28,9 @@
   dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
   dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
   enabledManagers: ["gomod", "npm", "github-actions"],
-  labels: ["dependencies"],
+  // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
+  // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
+  labels: ["dependencies", "renovate"],
   // 依赖更新必须人工确认后再合并；CI 门禁与覆盖率口径见 docs/contributing.md。
   automerge: false,
   packageRules: [
