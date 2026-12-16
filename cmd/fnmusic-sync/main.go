@@ -88,6 +88,7 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 		"Go版本", runtime.Version(),
 		"平台", runtime.GOOS+"/"+runtime.GOARCH,
 		"运行模式", rt.Mode.modeName(),
+		"降权", buildinfo.DropPrivileges,
 	)
 
 	// 首次启动若没有配置文件：自动生成一份带示例的默认配置，便于直接编辑；

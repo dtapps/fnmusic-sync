@@ -14,6 +14,8 @@
 //	fmt.Println(buildinfo.UserAgent())
 package buildinfo
 
+import "strings"
+
 // Version 版本号，由 Makefile 通过 -ldflags 注入，默认值 dev 用于本地未注入时。
 var Version = "dev"
 
@@ -44,6 +46,16 @@ var PosthogToken = ""
 
 // PosthogProjectID PostHog 项目 ID，由 Makefile 通过 -ldflags 注入。
 var PosthogProjectID = ""
+
+// DropPrivileges 是否在 fpk 模式下把 root 进程降权到包用户，由 Makefile 通过 -ldflags 注入。
+// 仅当注入值为 true 时启用；默认 false 保持 root 运行（降权后 appcenter-cli
+// install-local 等官方升级命令以非 root 执行会失败）。
+var DropPrivileges = "false"
+
+// ShouldDropPrivileges 返回是否启用 fpk 降权（仅注入值为 true 时启用，大小写不敏感）。
+func ShouldDropPrivileges() bool {
+	return strings.EqualFold(strings.TrimSpace(DropPrivileges), "true")
+}
 
 // UserAgent 返回上报给第三方服务的 User-Agent（含版本号）。
 func UserAgent() string {

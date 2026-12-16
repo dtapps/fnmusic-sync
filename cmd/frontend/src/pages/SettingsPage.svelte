@@ -65,7 +65,12 @@
 
   // ===== 升级相关状态 =====
   let upgradeChecking = $state(false);
-  let upgradeInfo = $state<{ current_version: string; latest_version: string; has_update: boolean } | null>(null);
+  let upgradeInfo = $state<{
+    current_version: string;
+    latest_version: string;
+    has_update: boolean;
+    upgrade_allowed: boolean;
+  } | null>(null);
   let upgrading = $state(false);
 
   // 从 config store 同步到本地状态（仅初始化和配置外部变更时执行）
@@ -383,11 +388,14 @@
             </div>
           </div>
         {/if}
+        {#if upgradeInfo && !upgradeInfo.upgrade_allowed}
+          <p class="text-xs text-muted-foreground">{$_('upgrade.disabled_hint')}</p>
+        {/if}
         <div class="flex gap-2 mt-2">
           <Button variant="outline" size="sm" onclick={handleCheckUpgrade} disabled={upgradeChecking || upgrading}>
             {upgradeChecking ? $_('upgrade.checking') : $_('common.refresh')}
           </Button>
-          {#if upgradeInfo?.has_update}
+          {#if upgradeInfo?.has_update && upgradeInfo.upgrade_allowed}
             <Button variant="primary" size="sm" onclick={handleUpgrade} disabled={upgrading}>
               {upgrading ? $_('upgrade.upgrading') : $_('upgrade.upgrade_button')}
             </Button>

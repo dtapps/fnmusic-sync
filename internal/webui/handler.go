@@ -1239,7 +1239,15 @@ func (s *Server) handleUpgradeCheck(w http.ResponseWriter, r *http.Request) {
 		"latest_version":  latestTag,
 		"has_update":      updater.HasUpdate(latestTag),
 		"repo_source":     buildinfo.RepoSource,
+		"upgrade_allowed": upgradeAllowed(),
 	})
+}
+
+// upgradeAllowed 返回 Web UI 在线升级是否可用。
+// 启用降权后进程以包用户（非 root）运行，appcenter-cli install-local 无法完成
+// 停止/卸载/重装，因此降权模式或非 root 运行时关闭 Web UI 升级，改由应用中心手动升级。
+func upgradeAllowed() bool {
+	return !buildinfo.ShouldDropPrivileges() && os.Geteuid() == 0
 }
 
 // handleUpgrade POST /api/upgrade
@@ -1253,6 +1261,11 @@ func (s *Server) handleUpgrade(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		writeJSONError(w, http.StatusMethodNotAllowed, "不支持的请求方法")
+		return
+	}
+
+	if !upgradeAllowed() {
+		writeJSONError(w, http.StatusForbidden, "当前以降权模式运行，Web UI 升级不可用，请通过飞牛应用中心手动升级")
 		return
 	}
 

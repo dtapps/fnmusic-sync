@@ -34,6 +34,12 @@ branch:
             required: true # 是否必填
             type: input
             default: nightly
+          drop_privileges:
+            name: 是否降权运行
+            description: fpk 模式下是否把 root 进程降权到包用户。true 启用降权；false（默认）保持 root 运行（降权后官方 appcenter-cli 升级命令以非 root 执行会失败，导致在线升级不可用）
+            required: false
+            type: input
+            default: 'false'
       - name: 生成 Code Wiki
         description: 重新分析仓库并生成 Code Wiki 文档
         event: web_trigger_codewiki # 触发的 CI 事件名

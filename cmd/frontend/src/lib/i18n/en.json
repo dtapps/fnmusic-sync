@@ -212,6 +212,7 @@
     "checking": "Checking for updates...",
     "confirm_upgrade": "Are you sure you want to upgrade to {version}? The app will be briefly unavailable during the upgrade.",
     "current_version": "Current Version",
+    "disabled_hint": "Running with dropped privileges: Web UI upgrade is disabled. Please upgrade manually via the fnOS App Center.",
     "has_update": "New version available",
     "latest_version": "Latest Version",
     "prerelease": "Check prerelease versions",

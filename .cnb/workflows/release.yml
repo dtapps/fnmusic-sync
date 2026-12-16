@@ -112,7 +112,7 @@
       env:
         VERSION: ${INTERIOR_TAG}
         REPO_SOURCE: cnb
-        CNB_TOKEN: $UPDATE_TOKEN
+        # CNB_TOKEN: $UPDATE_TOKEN
         # fpk 签名材料；未配置时仍打未签名包，FNPACK_REQUIRE_SIGN=1 可强制失败。
         # FNPACK_DEVELOPER_KEY: ${FNPACK_DEVELOPER_KEY}
         # FNPACK_DEVELOPER_CRT: ${FNPACK_DEVELOPER_CRT}
@@ -120,7 +120,10 @@
         # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
         # POSTHOG_TOKEN: ${POSTHOG_TOKEN}
         # POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID}
-      script: make goreleaser-release
+        # fpk 降权开关（构建时注入 buildinfo.DropPrivileges）：仅 true 启用降权，
+        # 其余（含未传 / 定时触发的空值）由 Makefile 归一化为 false，保持 root 以保留在线升级能力。
+        DROP_PRIVILEGES: ${drop_privileges}
+      script: make goreleaser-release CNB_TOKEN="${UPDATE_TOKEN}"
 
     - name: 生成 Release 正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest

@@ -88,3 +88,29 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("DefaultUpstreamSocket = %q", DefaultUpstreamSocket)
 	}
 }
+
+func TestShouldDropPrivileges(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{value: "true", want: true},
+		{value: "TRUE", want: true},
+		{value: " true ", want: true},
+		{value: "false", want: false},
+		{value: "", want: false},
+		{value: "1", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run("value="+tt.value, func(t *testing.T) {
+			old := DropPrivileges
+			t.Cleanup(func() { DropPrivileges = old })
+
+			DropPrivileges = tt.value
+			if got := ShouldDropPrivileges(); got != tt.want {
+				t.Errorf("DropPrivileges=%q ShouldDropPrivileges() = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
