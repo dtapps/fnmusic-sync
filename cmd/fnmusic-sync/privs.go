@@ -19,12 +19,21 @@ import (
 	"os/user"
 	"strconv"
 	"syscall"
+
+	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
 )
 
 // maybeDropPrivileges 在 fpk 模式下把 root 进程降权到包用户；其他模式为空操作。
+// 仅在构建时注入的 DROP_PRIVILEGES=true 时启用；默认保持 root 运行，
+// 否则 appcenter-cli install-local 等需要 root 权限的官方升级命令会失败。
 // 必须在所有特权操作完成后、开始对外服务（代理 / Web UI）之前调用。
 func maybeDropPrivileges(logger *slog.Logger) error {
 	if rt.Mode != ModeFPK || os.Geteuid() != 0 {
+		return nil
+	}
+
+	if !buildinfo.ShouldDropPrivileges() {
+		logger.Info("未开启降权开关，保持 root 身份运行", "参数", "DROP_PRIVILEGES")
 		return nil
 	}
 

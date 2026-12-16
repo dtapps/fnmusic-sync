@@ -144,6 +144,7 @@ export function checkUpgrade() {
     latest_version: string;
     has_update: boolean;
     repo_source: string;
+    upgrade_allowed: boolean;
   }>('/upgrade/check');
 }
 

@@ -120,6 +120,9 @@
         # 匿名使用统计（PostHog）：构建时经 -ldflags 注入；未配置则为空，不产生上报。
         # POSTHOG_TOKEN: ${POSTHOG_TOKEN}
         # POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID}
+        # fpk 降权开关（构建时注入 buildinfo.DropPrivileges）：仅 true 启用降权，
+        # 其余（含未传 / 定时触发的空值）由 Makefile 归一化为 false，保持 root 以保留在线升级能力。
+        DROP_PRIVILEGES: ${drop_privileges}
       script: make goreleaser-release
 
     - name: 生成 Release 正文
