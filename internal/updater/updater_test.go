@@ -75,6 +75,22 @@ func errClient(t *testing.T) *http.Client {
 	})}
 }
 
+// routedClient 按请求 URL 返回不同响应，供 Release 列表 + compare 校验组合场景使用。
+func routedClient(t *testing.T, route func(*http.Request) (int, string)) *http.Client {
+	t.Helper()
+
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		status, body := route(r)
+
+		return &http.Response{
+			StatusCode: status,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+			Request:    r,
+		}, nil
+	})}
+}
+
 func TestRepoBase(t *testing.T) {
 	tests := []struct {
 		source string
@@ -355,18 +371,104 @@ func TestFetchLatestTagGitHub_PrereleaseEnabledByConfig(t *testing.T) {
 	}
 }
 
-// 非 main 分支（含空分支元数据）的 Release 即使版本更高也不参与候选
-func TestFetchLatestTagGitHub_IgnoresOtherBranches(t *testing.T) {
+// 候选版本不高于当前版本时，不请求 compare 校验
+func TestFetchLatestTag_SkipCompareWhenNotNewer(t *testing.T) {
+	old := buildinfo.CnbToken
+	t.Cleanup(func() { buildinfo.CnbToken = old })
+	buildinfo.CnbToken = "t"
+
+	cases := []struct {
+		name    string
+		current string
+		want    string
+	}{
+		{name: "相等版本", current: "v0.1.35-rc.7", want: "v0.1.35-rc.7"},
+		{name: "更低版本", current: "v0.2.0", want: "v0.1.35-rc.7"},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			withRepoSource(t, "cnb")
+			withVersion(t, tt.current)
+
+			compareCalled := 0
+			client := routedClient(t, func(r *http.Request) (int, string) {
+				if strings.Contains(r.URL.Path, "/git/compare/") {
+					compareCalled++
+					return http.StatusOK, `{"merge_base_commit":{"sha":"x"},"head_commit":{"sha":"x"}}`
+				}
+				return http.StatusOK, `[
+					{"tag_commitish":"ca8af7cb07bfe6cdb37d589d52708452dd55c1a5","tag_name":"v0.1.35-rc.7","is_latest":false,"prerelease":true,"draft":false}
+				]`
+			})
+
+			tag, err := FetchLatestTag(client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tag != tt.want {
+				t.Errorf("tag = %q, want %q", tag, tt.want)
+			}
+			if compareCalled != 0 {
+				t.Errorf("compare 请求次数 = %d, want 0（候选不高于当前版本）", compareCalled)
+			}
+			if HasUpdate(tag) {
+				t.Error("候选不高于当前版本时不应触发升级")
+			}
+		})
+	}
+}
+
+// 平台返回的 target_commitish 是提交 SHA，不是分支名，应通过 compare 校验其是否在 main 上
+func TestFetchLatestTagGitHub_CommitishIsSHA(t *testing.T) {
+	withRepoSource(t, "github")
+	withVersion(t, "v0.1.35-rc.7")
+
+	const (
+		rcSHA   = "ca8af7cb07bfe6cdb37d589d52708452dd55c1a5"
+		mainSHA = "0da2d72dade4321fae8a5f0ddc6fbb9bbeea3671"
+	)
+
+	client := routedClient(t, func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Path, "/compare/") {
+			if strings.Contains(r.URL.Path, mainSHA) {
+				return http.StatusOK, `{"status":"behind"}`
+			}
+			return http.StatusOK, `{"status":"identical"}`
+		}
+		return http.StatusOK, `[
+			{"target_commitish":"` + rcSHA + `","tag_name":"v0.1.35-rc.7","prerelease":true,"draft":false},
+			{"target_commitish":"` + mainSHA + `","tag_name":"v0.1.35","prerelease":false,"draft":false}
+		]`
+	})
+
+	tag, err := FetchLatestTag(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v0.1.35" {
+		t.Errorf("tag = %q, want v0.1.35（按 semver 应选正式版）", tag)
+	}
+}
+
+// 提交不在 main 上的 Release 必须被忽略
+func TestFetchLatestTagGitHub_RejectsOtherBranches(t *testing.T) {
 	withRepoSource(t, "github")
 	withVersion(t, "v1.0.0")
 
-	const body = `[
-		{"target_commitish":"dev","tag_name":"v9.9.9","prerelease":false,"draft":false},
-		{"target_commitish":"","tag_name":"v8.8.8","prerelease":false,"draft":false},
-		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
-	]`
+	client := routedClient(t, func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Path, "/compare/") {
+			return http.StatusOK, `{"status":"diverged"}`
+		}
+		return http.StatusOK, `[
+			{"target_commitish":"dev","tag_name":"v9.9.9","prerelease":false,"draft":false},
+			{"target_commitish":"mainsha","tag_name":"v8.8.8","prerelease":false,"draft":false},
+			{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
+		]`
+	})
 
-	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	tag, err := FetchLatestTag(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,8 +549,8 @@ func TestFetchLatestTagCNB_PickLatest(t *testing.T) {
 		t.Fatalf("FetchLatestTag: %v", err)
 	}
 
-	if tag != "v2.0.0" {
-		t.Errorf("tag = %q, want v2.0.0（应优先 is_latest）", tag)
+	if tag != "v3.0.0" {
+		t.Errorf("tag = %q, want v3.0.0（应按 semver 取最高）", tag)
 	}
 
 	if got := gotReq.Header.Get("Authorization"); got != "token cnb-token" {
@@ -554,8 +656,42 @@ func TestFetchLatestTagCNB_SkipsDraft(t *testing.T) {
 	}
 }
 
-// CNB 上非 main 分支的 Release（即便带 is_latest）也不参与候选
-func TestFetchLatestTagCNB_IgnoresOtherBranches(t *testing.T) {
+// CNB 的 tag_commitish 是提交 SHA：当前为 rc.7 时应能拿到正式版 v0.1.35
+func TestFetchLatestTagCNB_CommitishIsSHA(t *testing.T) {
+	withRepoSource(t, "cnb")
+	withVersion(t, "v0.1.35-rc.7")
+
+	old := buildinfo.CnbToken
+	t.Cleanup(func() { buildinfo.CnbToken = old })
+	buildinfo.CnbToken = "t"
+
+	const mainSHA = "0da2d72dade4321fae8a5f0ddc6fbb9bbeea3671"
+
+	client := routedClient(t, func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Path, "/git/compare/") {
+			return http.StatusOK, `{"merge_base_commit":{"sha":"` + mainSHA + `"},"head_commit":{"sha":"` + mainSHA + `"}}`
+		}
+		return http.StatusOK, `[
+			{"tag_commitish":"ca8af7cb07bfe6cdb37d589d52708452dd55c1a5","tag_name":"v0.1.35-rc.7","is_latest":false,"prerelease":true,"draft":false},
+			{"tag_commitish":"` + mainSHA + `","tag_name":"v0.1.35","is_latest":false,"prerelease":false,"draft":false}
+		]`
+	})
+
+	tag, err := FetchLatestTag(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v0.1.35" {
+		t.Errorf("tag = %q, want v0.1.35（按 semver 应选正式版）", tag)
+	}
+	if !HasUpdate(tag) {
+		t.Error("v0.1.35-rc.7 应提示升级到 v0.1.35")
+	}
+}
+
+// CNB 上提交不在 main 的 Release 必须被忽略
+func TestFetchLatestTagCNB_RejectsOtherBranches(t *testing.T) {
 	withRepoSource(t, "cnb")
 	withVersion(t, "v1.0.0")
 
@@ -563,13 +699,18 @@ func TestFetchLatestTagCNB_IgnoresOtherBranches(t *testing.T) {
 	t.Cleanup(func() { buildinfo.CnbToken = old })
 	buildinfo.CnbToken = "t"
 
-	const body = `[
-		{"tag_commitish":"dev","tag_name":"v9.9.9","is_latest":true,"prerelease":false,"draft":false},
-		{"tag_commitish":"","tag_name":"v8.8.8","is_latest":false,"prerelease":false,"draft":false},
-		{"tag_commitish":"main","tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
-	]`
+	client := routedClient(t, func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Path, "/git/compare/") {
+			return http.StatusOK, `{"merge_base_commit":{"sha":"base"},"head_commit":{"sha":"other"}}`
+		}
+		return http.StatusOK, `[
+			{"tag_commitish":"dev","tag_name":"v9.9.9","is_latest":true,"prerelease":false,"draft":false},
+			{"tag_commitish":"other","tag_name":"v8.8.8","is_latest":false,"prerelease":false,"draft":false},
+			{"tag_commitish":"main","tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
+		]`
+	})
 
-	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	tag, err := FetchLatestTag(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,14 +913,18 @@ func TestDownloadFile_NotFound(t *testing.T) {
 	}
 }
 
-// 全部候选都不是 main 分支时，即使 allowPre=true 的兜底也不能退回非 main 版本
-func TestSelectTagOnlyAcceptsMainBranch(t *testing.T) {
+// selectTag 按 SemVer 取最高版本，而不是按接口返回顺序取第一条
+func TestSelectTagPicksHighestSemver(t *testing.T) {
 	cands := []releaseCandidate{
-		{Tag: "v9.9.9", Branch: "dev"},
-		{Tag: "v8.8.8", Branch: ""},
+		{Tag: "v0.1.34"},
+		{Tag: "v0.1.35-rc.7", Prerelease: true},
+		{Tag: "v0.1.35"},
 	}
 
-	if got := selectTag(cands, true); got != "" {
-		t.Errorf("selectTag = %q, want 空串（非 main 分支一律不参与，含兜底）", got)
+	if got := selectTag(cands, true); got != "v0.1.35" {
+		t.Errorf("selectTag = %q, want v0.1.35", got)
+	}
+	if got := selectTag(cands, false); got != "v0.1.35" {
+		t.Errorf("selectTag(stable) = %q, want v0.1.35", got)
 	}
 }
