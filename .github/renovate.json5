@@ -1,0 +1,75 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // Dependabot 与 Renovate 同时启用；Renovate 由官方 GitHub App 运行，
+  // 不依赖仓库内 workflow（无需 .github/workflows/renovate.yml）。
+  extends: ["config:recommended"],
+  // 由 Renovate 官方 App 触发运行，不限制时段。
+  timezone: "Asia/Shanghai",
+  schedule: ["at any time"],
+  // 依赖集中在 go.mod 与 cmd/frontend，限速避免一次性刷屏。
+  prConcurrentLimit: 5,
+  prHourlyLimit: 2,
+  // 与仓库提交风格保持一致（见 docs/contributing.md）：build(deps): bump xxx。
+  // config:recommended 默认开启语义化提交，这里显式关闭并覆盖前缀。
+  semanticCommits: "disabled",
+  commitMessagePrefix: "build(deps):",
+  commitMessageAction: "bump",
+  // major 单独 PR 便于人工评估破坏性变更；minor/patch 按包合并（默认行为，显式声明）。
+  separateMajorMinor: true,
+  separateMinorPatch: false,
+  // 新版本发布等待时间与 dependabot.yml 的 cooldown 逐生态保持一致：
+  // gomod / github-actions 为 0 天（不等待，用默认值），npm 为 1 天（见下方 npm packageRule）。
+  // 集中查看待处理更新；只扫描项目实际使用的三类依赖。
+  // 本仓库无 Dockerfile（CI 镜像由独立项目构建，见 docs/ci-image.md），不启用 dockerfile。
+  dependencyDashboard: true,
+  // 自动创建 PR，与 Dependabot 同时生效（不再等待 Dashboard 人工勾选）。
+  dependencyDashboardApproval: false,
+  dependencyDashboardTitle: "依赖更新面板（Renovate）",
+  dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
+  dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
+  enabledManagers: ["gomod", "npm", "github-actions"],
+  labels: ["dependencies"],
+  // 依赖更新必须人工确认后再合并；CI 门禁与覆盖率口径见 docs/contributing.md。
+  automerge: false,
+  packageRules: [
+    // ---------- Go ----------
+    {
+      matchManagers: ["gomod"],
+      postUpdateOptions: ["gomodTidy"],
+      addLabels: ["go"],
+    },
+    {
+      matchManagers: ["gomod"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Go 依赖（非 major）",
+    },
+    // Go 版本与统一 CI 镜像（dtapps/golang/fnpack）绑定，go.mod 的 go/toolchain 指令需人工评估后修改。
+    {
+      matchManagers: ["gomod"],
+      matchDepTypes: ["golang", "toolchain"],
+      enabled: false,
+    },
+    // ---------- 前端（cmd/frontend，pnpm） ----------
+    {
+      matchManagers: ["npm"],
+      // package.json 的依赖全部位于 devDependencies，与 Dependabot 的 build(deps-dev) 保持一致。
+      commitMessagePrefix: "build(deps-dev):",
+      postUpdateOptions: ["pnpmDedupe"],
+      addLabels: ["frontend"],
+      // 与 dependabot.yml 中 npm 的 cooldown.default-days: 1 保持一致。
+      minimumReleaseAge: "1 day",
+    },
+    {
+      matchManagers: ["npm"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "前端依赖（非 major）",
+    },
+    // ---------- GitHub Actions ----------
+    {matchManagers: ["github-actions"], addLabels: ["github-actions"]},
+    {
+      matchManagers: ["github-actions"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "GitHub Actions（非 major）",
+    },
+  ],
+}
