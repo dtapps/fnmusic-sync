@@ -28,6 +28,7 @@
   let logMaxAge = $state(7);
   let logCompress = $state(true);
   let analyticsEnabled = $state(false);
+  let prereleaseEnabled = $state(false);
 
   let saving = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -81,6 +82,7 @@
     logMaxAge = log.max_age ?? 7;
     logCompress = log.compress ?? true;
     analyticsEnabled = cfg.analytics?.enabled ?? false;
+    prereleaseEnabled = cfg.updater?.prerelease ?? false;
     directories = cfg.library?.directories || [];
     libraryScanInterval = cfg.library?.scan_interval || '6h';
     libraryMbidOnlineLookup = cfg.library?.mbid_online_lookup ?? false;
@@ -114,6 +116,7 @@
           compress: logCompress,
         },
         analytics: { enabled: analyticsEnabled },
+        updater: { prerelease: prereleaseEnabled },
       };
       await saveSettings(settings);
       await reloadConfig();
@@ -356,6 +359,11 @@
     <Card>
       <h2 class="text-base font-semibold mb-4">{$_('upgrade.title')}</h2>
       <div class="flex flex-col gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+          <label class="text-xs font-medium sm:min-w-[120px]">{$_('upgrade.prerelease')}</label>
+          <Switch bind:checked={prereleaseEnabled} onchange={scheduleSave} />
+          <span class="text-xs text-muted-foreground">{$_('upgrade.prerelease_hint')}</span>
+        </div>
         <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <label class="text-xs font-medium sm:min-w-[120px]">{$_('upgrade.current_version')}</label>
           <span class="text-sm text-muted-foreground">

@@ -26,6 +26,7 @@ import (
 	"cnb.cool/dtapp/fnmusic-sync/internal/reqlog"
 	"cnb.cool/dtapp/fnmusic-sync/internal/safego"
 	"cnb.cool/dtapp/fnmusic-sync/internal/scrobbler"
+	"cnb.cool/dtapp/fnmusic-sync/internal/updater"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
@@ -105,6 +106,9 @@ func run(doCheck, debug bool, wait time.Duration, logger *slog.Logger, levelVar 
 	if err != nil {
 		return err
 	}
+
+	// 预发布开关只在启动时读取一次：Web UI 改配置后需重启应用才生效。
+	updater.SetPrereleaseEnabled(appCfg.Updater.Prerelease)
 
 	// socket 路径固定，不可自定义。
 	listen := buildinfo.DefaultListenSocket

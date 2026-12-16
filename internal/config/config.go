@@ -22,6 +22,15 @@ type Config struct {
 	Library LibraryConfig `mapstructure:"library" json:"library"`
 	// Analytics 匿名使用统计配置（默认关闭）。
 	Analytics AnalyticsConfig `mapstructure:"analytics" json:"analytics"`
+	// Updater 更新检查配置（该段改动需重启生效）。
+	Updater UpdaterConfig `mapstructure:"updater" json:"updater"`
+}
+
+// UpdaterConfig 更新检查配置。
+// Prerelease 打开后允许升级到 nightly / rc / beta / alpha 等预发布版本；
+// 启动时读取一次，运行中修改需重启应用才会生效。
+type UpdaterConfig struct {
+	Prerelease bool `mapstructure:"prerelease" json:"prerelease"`
 }
 
 // AnalyticsConfig 匿名使用统计（PostHog）配置。
@@ -487,9 +496,9 @@ func userAccountToMap(u UserAccount) map[string]any {
 	}
 }
 
-// SaveSettings 保存全局设置（playback、playlist、logging）到配置文件并持久化。
+// SaveSettings 保存全局设置（playback、playlist、logging、updater）到配置文件并持久化。
 // 利用 viper 的 v.Set 逐字段更新，不影响 users 等其他配置项。
-func SaveSettings(path string, playback PlaybackConfig, playlist PlaylistConfig, logging LoggingConfig) error {
+func SaveSettings(path string, playback PlaybackConfig, playlist PlaylistConfig, logging LoggingConfig, updater UpdaterConfig) error {
 	if path == "" {
 		return fmt.Errorf("配置文件路径为空，无法写入")
 	}
@@ -516,6 +525,9 @@ func SaveSettings(path string, playback PlaybackConfig, playlist PlaylistConfig,
 	v.Set("logging.max_backups", logging.MaxBackups)
 	v.Set("logging.max_age", logging.MaxAge)
 	v.Set("logging.compress", logging.Compress)
+
+	// updater
+	v.Set("updater.prerelease", updater.Prerelease)
 
 	return v.WriteConfig()
 }
@@ -601,6 +613,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("library.mbid_online_lookup", false)
 	// 匿名统计默认关闭，必须由用户显式打开。
 	v.SetDefault("analytics.enabled", false)
+	// 预发布版本默认不检查，需显式打开且重启后生效。
+	v.SetDefault("updater.prerelease", false)
 }
 
 // DefaultLogging 返回日志默认值（配置文件缺失或读取失败时的兜底），

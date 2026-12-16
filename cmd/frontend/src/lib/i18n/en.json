@@ -214,6 +214,8 @@
     "current_version": "Current Version",
     "has_update": "New version available",
     "latest_version": "Latest Version",
+    "prerelease": "Check prerelease versions",
+    "prerelease_hint": "When enabled, nightly / rc / beta / alpha builds are eligible. Requires an app restart to take effect.",
     "title": "App Upgrade",
     "up_to_date": "Up to date",
     "upgrade_button": "Upgrade Now",

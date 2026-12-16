@@ -121,6 +121,11 @@ export interface AnalyticsConfig {
   enabled?: boolean; // 是否上报匿名使用统计（默认 false）
 }
 
+// ===== 更新检查（启动时读取，改动需重启生效）=====
+export interface UpdaterConfig {
+  prerelease?: boolean; // 是否把预发布版（nightly / rc / beta / alpha）纳入可升级目标
+}
+
 // ===== 完整配置 =====
 export interface AppConfig {
   users?: Record<string, UserAccount>;
@@ -129,6 +134,7 @@ export interface AppConfig {
   logging?: LoggingConfig;
   library?: LibraryConfig;
   analytics?: AnalyticsConfig;
+  updater?: UpdaterConfig;
 }
 
 // ===== 运行状态 =====

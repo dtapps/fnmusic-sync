@@ -423,6 +423,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"playlist":  cfg.Playlist,
 			"logging":   cfg.Logging,
 			"analytics": cfg.Analytics,
+			"updater":   cfg.Updater,
 		})
 		return
 	}
@@ -433,6 +434,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"playlist":  cfg.Playlist,
 		"logging":   cfg.Logging,
 		"analytics": cfg.Analytics,
+		"updater":   cfg.Updater,
 	})
 }
 
@@ -715,8 +717,8 @@ func (s *Server) handleSockets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, proxy.ProbeSockets())
 }
 
-// handleSettings 处理全局设置（playback、playlist、logging）的更新 API。
-// PUT /api/settings → body: { playback: {...}, playlist: {...}, logging: {...} }
+// handleSettings 处理全局设置（playback、playlist、logging、updater）的更新 API。
+// PUT /api/settings → body: { playback: {...}, playlist: {...}, logging: {...}, updater: {...} }
 // 利用 viper 逐字段更新，不影响 users 等其他配置项。
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -733,15 +735,28 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Logging  config.LoggingConfig  `json:"logging"`
 		// Analytics 为可选字段：未传时不修改匿名统计开关（兼容旧前端）。
 		Analytics *config.AnalyticsConfig `json:"analytics"`
+		// Updater 为可选字段：未传时保留原值，避免旧前端把预发布开关写回 false。
+		Updater *config.UpdaterConfig `json:"updater"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "解析请求体失败: "+err.Error())
 		return
 	}
 
-	if err := config.SaveSettings(s.configPath, req.Playback, req.Playlist, req.Logging); err != nil {
+	updaterCfg := config.UpdaterConfig{}
+	if req.Updater != nil {
+		updaterCfg = *req.Updater
+	} else if cfg, err := config.Load(s.configPath); err == nil {
+		updaterCfg = cfg.Updater
+	}
+
+	if err := config.SaveSettings(s.configPath, req.Playback, req.Playlist, req.Logging, updaterCfg); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "保存设置失败: "+err.Error())
 		return
+	}
+
+	if req.Updater != nil {
+		s.logger.Info("预发布更新开关已保存（需重启应用生效）", "启用", updaterCfg.Prerelease)
 	}
 
 	// 匿名统计开关：写回配置文件并即时生效（关闭时立刻停止连网）。

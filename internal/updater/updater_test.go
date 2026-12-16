@@ -32,6 +32,16 @@ func withVersion(t *testing.T, version string) {
 	buildinfo.Version = version
 }
 
+// withPrerelease 临时改写启动时的预发布开关，用完还原。
+func withPrerelease(t *testing.T, enabled bool) {
+	t.Helper()
+
+	old := prereleaseEnabled.Load()
+	t.Cleanup(func() { prereleaseEnabled.Store(old) })
+
+	SetPrereleaseEnabled(enabled)
+}
+
 // roundTripFunc 让任意请求都被本地函数接管，从而在不联网的前提下
 // 测试写死了线上 URL 的 FetchLatestTag。
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -324,6 +334,27 @@ func TestFetchLatestTagGitHub_PrereleaseClientGetsPrerelease(t *testing.T) {
 	}
 }
 
+// 配置显式打开后，稳定客户端也能拿到预发布版（这里用 nightly tag 后缀，平台字段未标）
+func TestFetchLatestTagGitHub_PrereleaseEnabledByConfig(t *testing.T) {
+	withRepoSource(t, "github")
+	withVersion(t, "v1.0.0")
+	withPrerelease(t, true)
+
+	const body = `[
+		{"tag_name":"v2.0.0-nightly.20261216","prerelease":false,"draft":false},
+		{"tag_name":"v1.9.0","prerelease":false,"draft":false}
+	]`
+
+	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v2.0.0-nightly.20261216" {
+		t.Errorf("tag = %q, want v2.0.0-nightly.20261216（配置开启预发布）", tag)
+	}
+}
+
 func TestFetchLatestTagGitHub_Errors(t *testing.T) {
 	withRepoSource(t, "github")
 
@@ -429,6 +460,31 @@ func TestFetchLatestTagCNB_SkipsPrerelease(t *testing.T) {
 }
 
 // CNB 的 prerelease 字段没标、但 tag 带后缀时同样视为预发布
+// CNB 上带 is_latest 的预发布，配置打开后应直接选中它
+func TestFetchLatestTagCNB_PrereleaseEnabledByConfig(t *testing.T) {
+	withRepoSource(t, "cnb")
+	withVersion(t, "v1.0.0")
+	withPrerelease(t, true)
+
+	old := buildinfo.CnbToken
+	t.Cleanup(func() { buildinfo.CnbToken = old })
+	buildinfo.CnbToken = "t"
+
+	const body = `[
+		{"tag_name":"v2.0.0-beta.1","is_latest":true,"prerelease":true,"draft":false},
+		{"tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
+	]`
+
+	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v2.0.0-beta.1" {
+		t.Errorf("tag = %q, want v2.0.0-beta.1（配置开启预发布）", tag)
+	}
+}
+
 func TestFetchLatestTagCNB_SkipsPrereleaseByTagSuffix(t *testing.T) {
 	withRepoSource(t, "cnb")
 	withVersion(t, "v1.0.0")

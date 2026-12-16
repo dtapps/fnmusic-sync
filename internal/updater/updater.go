@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cnb.cool/cnb/sdk/go-cnb/cnb"
@@ -49,6 +50,15 @@ var noRelayFiles = map[string]bool{
 	"SHA256SUMS": true,
 	"GIT_COMMIT": true,
 	"BUILD_TIME": true,
+}
+
+// prereleaseEnabled 由配置文件 updater.prerelease 在启动时设置一次。
+// 运行中改配置不会改动它，因此该开关需重启应用才生效。
+var prereleaseEnabled atomic.Bool
+
+// SetPrereleaseEnabled 设置是否把预发布版纳入可升级目标（启动时调用一次）。
+func SetPrereleaseEnabled(enabled bool) {
+	prereleaseEnabled.Store(enabled)
 }
 
 // RepoBase 根据构建来源返回对应的仓库 Web 地址。
@@ -186,10 +196,11 @@ func isNumericDotted(s string) bool {
 	return true
 }
 
-// allowPrerelease 当前二进制自己就是预发布（版本号带 -rc 之类）或本地 dev 构建时，
-// 才允许把预发布当成可升级目标——用稳定版的人不该被推到 rc 上。
+// allowPrerelease 配置显式打开 updater.prerelease，或当前二进制自己就是预发布
+// （版本号带 -rc 之类）/本地 dev 构建时，才允许把预发布当成可升级目标。
+// 默认关闭，用稳定版的人不该被推到 rc 上。
 func allowPrerelease() bool {
-	return buildinfo.Version == "dev" || isPrereleaseTag(buildinfo.Version)
+	return prereleaseEnabled.Load() || buildinfo.Version == "dev" || isPrereleaseTag(buildinfo.Version)
 }
 
 // fetchLatestTagCNB 通过 go-cnb SDK 获取最新 release tag。

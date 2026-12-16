@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"cnb.cool/dtapp/fnmusic-sync/internal/buildinfo"
+	"cnb.cool/dtapp/fnmusic-sync/internal/config"
 	"cnb.cool/dtapp/fnmusic-sync/internal/updater"
 	"github.com/spf13/cobra"
 )
@@ -78,6 +79,11 @@ func doSelfUpgrade() error {
 	osName := runtime.GOOS
 
 	fmt.Printf("🔄 检查 %s 自身更新 (当前版本: %s, 平台: %s/%s, 来源: %s)...\n", buildinfo.BinaryName, buildinfo.Version, osName, arch, buildinfo.RepoSource)
+
+	// CLI 进程启动时读取一次 updater.prerelease，与代理模式保持一致。
+	if cfg, err := config.Load(rt.ConfigPath); err == nil {
+		updater.SetPrereleaseEnabled(cfg.Updater.Prerelease)
+	}
 
 	// 检测系统包管理器
 	pm := detectPackageManager()

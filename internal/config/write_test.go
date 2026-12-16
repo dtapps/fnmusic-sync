@@ -286,8 +286,9 @@ func TestSaveSettingsAndLibrary(t *testing.T) {
 	playback := PlaybackConfig{ScrobbleThreshold: "50%"}
 	playlist := PlaylistConfig{Enabled: true, SyncInterval: "15m"}
 	logging := LoggingConfig{Enabled: true, Level: "debug", MaxSize: 5, MaxBackups: 2, MaxAge: 3, Compress: false}
+	updater := UpdaterConfig{Prerelease: true}
 
-	if err := SaveSettings(path, playback, playlist, logging); err != nil {
+	if err := SaveSettings(path, playback, playlist, logging, updater); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
 
@@ -306,6 +307,10 @@ func TestSaveSettingsAndLibrary(t *testing.T) {
 
 	if cfg.Logging.Level != "debug" || cfg.Logging.MaxSize != 5 || cfg.Logging.Compress {
 		t.Errorf("SaveSettings logging 未生效: %+v", cfg.Logging)
+	}
+
+	if !cfg.Updater.Prerelease {
+		t.Errorf("SaveSettings updater 未生效: %+v", cfg.Updater)
 	}
 
 	if cfg.Library.ScanInterval != "2h" || !cfg.Library.MBIDOnlineLookup {
