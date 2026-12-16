@@ -520,6 +520,10 @@ GO_COVER_SCAN = ./...
 GO_COVER_EXCLUDE = /internal/db /internal/datadb
 # -vet=off：i18n.T() 这类函数作 printf 参数会触发 vet 的 non-constant format 报错。
 GO_COVER_TEST_FLAGS = -vet=off
+# 覆盖率专用环境变量（与 LINT_ENV 独立）
+GO_COVER_ENV = CGO_ENABLED=0
+# 覆盖率专用 Go Build Tags（与 LINT_TAGS 独立）
+GO_COVER_TAGS = purego
 
 # 前端目录与产物（相对仓库根）
 NODE_DIR = $(FRONTEND_DIR)
@@ -539,21 +543,23 @@ NODE_VITEST_ENV = VITEST_TEST_INCLUDE="$(NODE_TEST_SCAN)" VITEST_COVER_INCLUDE="
 # -coverpkg 只收「扫描范围内且不在排除列表」的包。用 $$(...) 让 go list 在配方执行时才跑，
 # 避免任何 make 目标都触发一次包扫描；grep 参数由排除列表生成，加目录不用改命令。
 GO_COVER_EXCLUDE_ARGS = $(foreach d,$(GO_COVER_EXCLUDE),-e '$(d)')
-GO_COVER_PKGS = $$(go list $(GO_COVER_SCAN) | grep -v $(GO_COVER_EXCLUDE_ARGS) | paste -sd, -)
-GO_COVER_ARGS = $(GO_COVER_TEST_FLAGS) -coverpkg=$(GO_COVER_PKGS) -coverprofile=coverage.out $(GO_COVER_SCAN)
+# go list 在命令替换里执行，外层 GO_COVER_ENV / -tags 到不了这里，必须就地再带一次：
+# -coverpkg 的包集合要与 go test 的构建配置一致，否则带 purego 构建约束的包会被静默漏覆盖。
+GO_COVER_PKGS = $$($(GO_COVER_ENV) go list -tags=$(GO_COVER_TAGS) $(GO_COVER_SCAN) | grep -v $(GO_COVER_EXCLUDE_ARGS) | paste -sd, -)
+GO_COVER_ARGS = $(GO_COVER_TEST_FLAGS) -tags=$(GO_COVER_TAGS) -coverpkg=$(GO_COVER_PKGS) -coverprofile=coverage.out $(GO_COVER_SCAN)
 
 # Go 覆盖率（golang 格式）→ coverage.out；CNB 的 testing:coverage 与 Codecov 都读这份
 .PHONY: cover-go
 cover-go:
 	@echo "[Coverage] Go 测试覆盖率 → coverage.out"
-	go test $(GO_COVER_ARGS)
+	$(GO_COVER_ENV) go test $(GO_COVER_ARGS)
 	go tool cover -func=coverage.out
 
 # Go 覆盖率 + JUnit（Codecov Test Analytics 用），依赖 CI 镜像预装的 gotestsum
 .PHONY: junit-go
 junit-go:
 	@echo "[Coverage] Go 测试 → coverage.out + go-test-report.xml"
-	gotestsum --junitfile go-test-report.xml -- $(GO_COVER_ARGS)
+	$(GO_COVER_ENV) gotestsum --junitfile go-test-report.xml -- $(GO_COVER_ARGS)
 	go tool cover -func=coverage.out
 
 # Coveralls 的 golang parser 会把包前缀压成 basename，改用 Cobertura 保留完整 filename 路径。
