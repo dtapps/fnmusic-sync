@@ -33,9 +33,14 @@ const (
 	githubRepo  = "fnmusic-sync"
 
 	// releasePerPage 单次拉取的 release 条数，两个平台保持一致。
-	// 不用 /releases/latest：它虽然天然排除 prerelease，但只在「平台标记」正确时成立。
-	// 拿列表才能同时看到 prerelease 与 draft 两个字段，也才能做「字段 + tag 后缀」的并集判断。
+	// 不用 /releases/latest：它虽然天然排除 prerelease，但只在「平台标记」正确时成立，
+	// 且平台标记的 latest 可能不是 main 分支的发布。拿列表才能同时看到 prerelease、
+	// draft 与分支字段，也才能做「字段 + tag 后缀」的并集判断和 main 分支过滤。
 	releasePerPage = 20
+
+	// updaterBranch 只接受以 main 分支为发布目标的 Release：
+	// GitHub target_commitish / CNB tag_commitish，其他分支（含空值）一律不参与候选。
+	updaterBranch = "main"
 
 	// 下载中转服务：在原始下载链接前拼接，GET 计数并跳转源站。
 	// 两个来源（cnb / github）统一走 dl-stats.dtapp.net —— 它是
@@ -89,10 +94,13 @@ type releaseCandidate struct {
 	Tag        string
 	Prerelease bool // 平台自带的预发布标记
 	Draft      bool
+	Branch     string // 发布目标分支（GitHub target_commitish / CNB tag_commitish）
 }
 
 // selectTag 从「按发布时间倒序」的候选里挑一个 tag。
 //
+// 分支过滤：只接受 updaterBranch（main）的 Release，空分支元数据一律不参与，
+// 避免测试分支打出的 tag 被当成可升级版本。
 // 预发布判定是**并集**：平台字段标了 或者 tag 带 semver 后缀，任一成立就算预发布。
 // 这就是「后缀约定 + prerelease 字段」的兼容点——任一信号成立就不会漏。
 // 稳定版客户端只拿正式版；预发布客户端（当前版本自己是 rc 或 dev）可以继续吃预发布。
@@ -101,7 +109,7 @@ func selectTag(cands []releaseCandidate, allowPre bool) string {
 	var fallback string
 
 	for _, c := range cands {
-		if c.Tag == "" || c.Draft {
+		if c.Tag == "" || c.Draft || c.Branch != updaterBranch {
 			continue
 		}
 		if fallback == "" {
@@ -134,7 +142,9 @@ func fetchLatestTagGitHub(client *http.Client) (string, error) {
 
 	cands := make([]releaseCandidate, 0, len(releases))
 	for _, r := range releases {
-		cands = append(cands, releaseCandidate{Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft})
+		cands = append(cands, releaseCandidate{
+			Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft, Branch: r.TargetCommitish,
+		})
 	}
 
 	tag := selectTag(cands, allowPrerelease())
@@ -238,12 +248,16 @@ func fetchLatestTagCNB(client *http.Client) (string, error) {
 	cands := make([]releaseCandidate, 0, len(releases))
 	for _, r := range releases {
 		if r.IsLatest {
-			cands = append(cands, releaseCandidate{Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft})
+			cands = append(cands, releaseCandidate{
+				Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft, Branch: r.TagCommitish,
+			})
 		}
 	}
 	for _, r := range releases {
 		if !r.IsLatest {
-			cands = append(cands, releaseCandidate{Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft})
+			cands = append(cands, releaseCandidate{
+				Tag: r.TagName, Prerelease: r.Prerelease, Draft: r.Draft, Branch: r.TagCommitish,
+			})
 		}
 	}
 

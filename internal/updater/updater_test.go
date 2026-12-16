@@ -235,7 +235,7 @@ func TestFetchLatestTagGitHub_OK(t *testing.T) {
 	withRepoSource(t, "github")
 
 	var gotReq http.Request
-	client := jsonClient(t, http.StatusOK, `[{"tag_name":"v9.9.9"}]`, &gotReq)
+	client := jsonClient(t, http.StatusOK, `[{"target_commitish":"main","tag_name":"v9.9.9"}]`, &gotReq)
 
 	tag, err := FetchLatestTag(client)
 	if err != nil {
@@ -263,7 +263,7 @@ func TestFetchLatestTagGitHub_SendsToken(t *testing.T) {
 	buildinfo.GithubToken = "gh-token"
 
 	var gotReq http.Request
-	client := jsonClient(t, http.StatusOK, `[{"tag_name":"v1.0.0"}]`, &gotReq)
+	client := jsonClient(t, http.StatusOK, `[{"target_commitish":"main","tag_name":"v1.0.0"}]`, &gotReq)
 
 	if _, err := FetchLatestTag(client); err != nil {
 		t.Fatal(err)
@@ -280,8 +280,8 @@ func TestFetchLatestTagGitHub_SkipsPrereleaseFlag(t *testing.T) {
 	withVersion(t, "v1.0.0")
 
 	const body = `[
-		{"tag_name":"v2.0.0","prerelease":true,"draft":false},
-		{"tag_name":"v1.9.0","prerelease":false,"draft":false}
+		{"target_commitish":"main","tag_name":"v2.0.0","prerelease":true,"draft":false},
+		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -300,8 +300,8 @@ func TestFetchLatestTagGitHub_SkipsPrereleaseByTagSuffix(t *testing.T) {
 	withVersion(t, "v1.0.0")
 
 	const body = `[
-		{"tag_name":"v2.0.0-rc.1","prerelease":false,"draft":false},
-		{"tag_name":"v1.9.0","prerelease":false,"draft":false}
+		{"target_commitish":"main","tag_name":"v2.0.0-rc.1","prerelease":false,"draft":false},
+		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -320,8 +320,8 @@ func TestFetchLatestTagGitHub_PrereleaseClientGetsPrerelease(t *testing.T) {
 	withVersion(t, "v2.0.0-rc.1")
 
 	const body = `[
-		{"tag_name":"v2.0.0-rc.2","prerelease":true,"draft":false},
-		{"tag_name":"v1.9.0","prerelease":false,"draft":false}
+		{"target_commitish":"main","tag_name":"v2.0.0-rc.2","prerelease":true,"draft":false},
+		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -341,8 +341,8 @@ func TestFetchLatestTagGitHub_PrereleaseEnabledByConfig(t *testing.T) {
 	withPrerelease(t, true)
 
 	const body = `[
-		{"tag_name":"v2.0.0-nightly.20261216","prerelease":false,"draft":false},
-		{"tag_name":"v1.9.0","prerelease":false,"draft":false}
+		{"target_commitish":"main","tag_name":"v2.0.0-nightly.20261216","prerelease":false,"draft":false},
+		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -352,6 +352,27 @@ func TestFetchLatestTagGitHub_PrereleaseEnabledByConfig(t *testing.T) {
 
 	if tag != "v2.0.0-nightly.20261216" {
 		t.Errorf("tag = %q, want v2.0.0-nightly.20261216（配置开启预发布）", tag)
+	}
+}
+
+// 非 main 分支（含空分支元数据）的 Release 即使版本更高也不参与候选
+func TestFetchLatestTagGitHub_IgnoresOtherBranches(t *testing.T) {
+	withRepoSource(t, "github")
+	withVersion(t, "v1.0.0")
+
+	const body = `[
+		{"target_commitish":"dev","tag_name":"v9.9.9","prerelease":false,"draft":false},
+		{"target_commitish":"","tag_name":"v8.8.8","prerelease":false,"draft":false},
+		{"target_commitish":"main","tag_name":"v1.9.0","prerelease":false,"draft":false}
+	]`
+
+	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v1.9.0" {
+		t.Errorf("tag = %q, want v1.9.0（只接受 main 分支）", tag)
 	}
 }
 
@@ -373,7 +394,7 @@ func TestFetchLatestTagGitHub_Errors(t *testing.T) {
 	})
 
 	t.Run("空 tag", func(t *testing.T) {
-		_, err := FetchLatestTag(jsonClient(t, http.StatusOK, `[{"tag_name":""}]`, nil))
+		_, err := FetchLatestTag(jsonClient(t, http.StatusOK, `[{"target_commitish":"main","tag_name":""}]`, nil))
 		if err == nil || !strings.Contains(err.Error(), "暂无任何发布版本") {
 			t.Errorf("err = %v, want 暂无发布版本", err)
 		}
@@ -415,9 +436,9 @@ func TestFetchLatestTagCNB_PickLatest(t *testing.T) {
 	buildinfo.CnbToken = "cnb-token"
 
 	const body = `[
-		{"tag_name":"v3.0.0","is_latest":false,"draft":false},
-		{"tag_name":"v2.0.0","is_latest":true,"draft":false},
-		{"tag_name":"v1.0.0","is_latest":false,"draft":false}
+		{"tag_commitish":"main","tag_name":"v3.0.0","is_latest":false,"draft":false},
+		{"tag_commitish":"main","tag_name":"v2.0.0","is_latest":true,"draft":false},
+		{"tag_commitish":"main","tag_name":"v1.0.0","is_latest":false,"draft":false}
 	]`
 
 	var gotReq http.Request
@@ -445,8 +466,8 @@ func TestFetchLatestTagCNB_SkipsPrerelease(t *testing.T) {
 
 	// 首个带 is_latest 但是预发布，稳定版用户应拿正式的 v0.9.0
 	const body = `[
-		{"tag_name":"v1.1.0-rc.1","is_latest":true,"prerelease":true,"draft":false},
-		{"tag_name":"v0.9.0","is_latest":false,"prerelease":false,"draft":false}
+		{"tag_commitish":"main","tag_name":"v1.1.0-rc.1","is_latest":true,"prerelease":true,"draft":false},
+		{"tag_commitish":"main","tag_name":"v0.9.0","is_latest":false,"prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -471,8 +492,8 @@ func TestFetchLatestTagCNB_PrereleaseEnabledByConfig(t *testing.T) {
 	buildinfo.CnbToken = "t"
 
 	const body = `[
-		{"tag_name":"v2.0.0-beta.1","is_latest":true,"prerelease":true,"draft":false},
-		{"tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
+		{"tag_commitish":"main","tag_name":"v2.0.0-beta.1","is_latest":true,"prerelease":true,"draft":false},
+		{"tag_commitish":"main","tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -494,8 +515,8 @@ func TestFetchLatestTagCNB_SkipsPrereleaseByTagSuffix(t *testing.T) {
 	buildinfo.CnbToken = "t"
 
 	const body = `[
-		{"tag_name":"v1.1.0-rc.1","is_latest":true,"prerelease":false,"draft":false},
-		{"tag_name":"v0.9.0","is_latest":false,"prerelease":false,"draft":false}
+		{"tag_commitish":"main","tag_name":"v1.1.0-rc.1","is_latest":true,"prerelease":false,"draft":false},
+		{"tag_commitish":"main","tag_name":"v0.9.0","is_latest":false,"prerelease":false,"draft":false}
 	]`
 
 	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
@@ -517,8 +538,8 @@ func TestFetchLatestTagCNB_SkipsDraft(t *testing.T) {
 	buildinfo.CnbToken = "t"
 
 	const body = `[
-		{"tag_name":"v3.0.0","is_latest":true,"draft":true},
-		{"tag_name":"v2.5.0","is_latest":false,"draft":false}
+		{"tag_commitish":"main","tag_name":"v3.0.0","is_latest":true,"draft":true},
+		{"tag_commitish":"main","tag_name":"v2.5.0","is_latest":false,"draft":false}
 	]`
 
 	// is_latest 但为 draft（还没真正发布）：必须跳过，取第一个可用的正式版。
@@ -530,6 +551,31 @@ func TestFetchLatestTagCNB_SkipsDraft(t *testing.T) {
 
 	if tag != "v2.5.0" {
 		t.Errorf("tag = %q, want v2.5.0（draft 不应被当成可升级目标）", tag)
+	}
+}
+
+// CNB 上非 main 分支的 Release（即便带 is_latest）也不参与候选
+func TestFetchLatestTagCNB_IgnoresOtherBranches(t *testing.T) {
+	withRepoSource(t, "cnb")
+	withVersion(t, "v1.0.0")
+
+	old := buildinfo.CnbToken
+	t.Cleanup(func() { buildinfo.CnbToken = old })
+	buildinfo.CnbToken = "t"
+
+	const body = `[
+		{"tag_commitish":"dev","tag_name":"v9.9.9","is_latest":true,"prerelease":false,"draft":false},
+		{"tag_commitish":"","tag_name":"v8.8.8","is_latest":false,"prerelease":false,"draft":false},
+		{"tag_commitish":"main","tag_name":"v1.9.0","is_latest":false,"prerelease":false,"draft":false}
+	]`
+
+	tag, err := FetchLatestTag(jsonClient(t, http.StatusOK, body, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tag != "v1.9.0" {
+		t.Errorf("tag = %q, want v1.9.0（只接受 main 分支）", tag)
 	}
 }
 
@@ -723,5 +769,17 @@ func TestDownloadFile_NotFound(t *testing.T) {
 	const name = "fnmusic-sync_test_404_pkg"
 	if _, err := DownloadFile(srv.Client(), srv.URL+"/x", name); err == nil {
 		t.Error("404 应返回错误")
+	}
+}
+
+// 全部候选都不是 main 分支时，即使 allowPre=true 的兜底也不能退回非 main 版本
+func TestSelectTagOnlyAcceptsMainBranch(t *testing.T) {
+	cands := []releaseCandidate{
+		{Tag: "v9.9.9", Branch: "dev"},
+		{Tag: "v8.8.8", Branch: ""},
+	}
+
+	if got := selectTag(cands, true); got != "" {
+		t.Errorf("selectTag = %q, want 空串（非 main 分支一律不参与，含兜底）", got)
 	}
 }
