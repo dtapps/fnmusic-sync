@@ -72,3 +72,15 @@ export function listenbrainzProfileUrl(username?: string): string {
 export function hasSessionKey(lfm: LastFmConfig): boolean {
   return Boolean(lfm?.session_key && lfm.session_key.length > 0);
 }
+
+// 发布页面地址：按构建来源（github / 默认 cnb）拼出对应平台的 Release 页面，
+// 传入 tag 时直接定位到该版本，否则打开发布列表页。
+export function releasePageUrl(repoSource?: string, tag?: string): string {
+  const t = tag?.trim();
+  if (repoSource === 'github') {
+    const base = 'https://github.com/dtapps/fnmusic-sync/releases';
+    return t ? `${base}/tag/${encodeURIComponent(t)}` : base;
+  }
+  const base = 'https://cnb.cool/dtapp/fnmusic-sync/-/releases';
+  return t ? `${base}/tag/${encodeURIComponent(t)}` : base;
+}

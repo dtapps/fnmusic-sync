@@ -678,10 +678,11 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{
-		"version":    buildinfo.Version,
-		"gitCommit":  buildinfo.GitCommit,
-		"buildTime":  buildinfo.BuildTime,
-		"binaryName": buildinfo.BinaryName,
+		"version":     buildinfo.Version,
+		"gitCommit":   buildinfo.GitCommit,
+		"buildTime":   buildinfo.BuildTime,
+		"binaryName":  buildinfo.BinaryName,
+		"repo_source": buildinfo.RepoSource,
 	})
 }
 

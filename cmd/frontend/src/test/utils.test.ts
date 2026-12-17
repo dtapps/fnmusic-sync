@@ -8,6 +8,7 @@ import {
   lastfmProfileUrl,
   listenbrainzProfileUrl,
   hasSessionKey,
+  releasePageUrl,
 } from '$lib/utils';
 import { createEmptyUser, type LastFmConfig } from '$lib/types';
 
@@ -119,6 +120,27 @@ describe('listenbrainzProfileUrl', () => {
 
   it('正常用户名拼接主页', () => {
     expect(listenbrainzProfileUrl('bob')).toBe('https://listenbrainz.org/user/bob');
+  });
+});
+
+describe('releasePageUrl', () => {
+  it('默认或 cnb 来源返回 CNB 发布页', () => {
+    expect(releasePageUrl(undefined)).toBe('https://cnb.cool/dtapp/fnmusic-sync/-/releases');
+    expect(releasePageUrl('cnb')).toBe('https://cnb.cool/dtapp/fnmusic-sync/-/releases');
+  });
+
+  it('github 来源返回 GitHub 发布页', () => {
+    expect(releasePageUrl('github')).toBe('https://github.com/dtapps/fnmusic-sync/releases');
+  });
+
+  it('传入 tag 时定位到具体版本', () => {
+    expect(releasePageUrl('cnb', 'v1.2.3')).toBe('https://cnb.cool/dtapp/fnmusic-sync/-/releases/tag/v1.2.3');
+    expect(releasePageUrl('github', 'v1.2.3')).toBe('https://github.com/dtapps/fnmusic-sync/releases/tag/v1.2.3');
+  });
+
+  it('空白 tag 忽略，特殊字符编码', () => {
+    expect(releasePageUrl('github', '  ')).toBe('https://github.com/dtapps/fnmusic-sync/releases');
+    expect(releasePageUrl('cnb', 'v1 2')).toBe('https://cnb.cool/dtapp/fnmusic-sync/-/releases/tag/v1%202');
   });
 });
 

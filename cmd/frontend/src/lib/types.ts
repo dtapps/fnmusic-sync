@@ -13,6 +13,7 @@ export interface VersionInfo {
   gitCommit: string;
   buildTime: string;
   binaryName: string;
+  repo_source?: string;
 }
 
 // ===== Last.fm 配置 =====

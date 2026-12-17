@@ -9,11 +9,12 @@
     setThemeMode,
     setLanguageMode,
     currentUser,
+    versionInfo,
   } from '$lib/stores';
   import type { ThemeMode, LanguageMode } from '$lib/stores';
   import { saveSettings, checkUpgrade, doUpgrade, getLibrary, saveLibrary } from '$lib/api';
-  import { errMessage } from '$lib/utils';
-  import { Card, Select, Switch, Input, Button, Badge } from '$lib/components';
+  import { errMessage, releasePageUrl } from '$lib/utils';
+  import { Card, Select, Switch, Input, Button, Badge, Dialog } from '$lib/components';
   import { pickDirectory, isHostEnvironment, convertPaths } from '$lib/trim';
   import { get } from 'svelte/store';
   import { platformConfig } from '$lib/stores';
@@ -69,9 +70,28 @@
     current_version: string;
     latest_version: string;
     has_update: boolean;
+    repo_source: string;
     upgrade_allowed: boolean;
   } | null>(null);
   let upgrading = $state(false);
+
+  // ===== 升级错误对话框状态 =====
+  let upgradeErrorOpen = $state(false);
+  let upgradeErrorTitle = $state('');
+  let upgradeErrorMessage = $state('');
+  let upgradeErrorTag = $state('');
+  let upgradeErrorRepoSource = $state('');
+
+  let upgradeErrorReleaseSource = $derived(upgradeErrorRepoSource === 'github' ? 'GitHub' : 'CNB');
+  let upgradeErrorReleaseUrl = $derived(releasePageUrl(upgradeErrorRepoSource, upgradeErrorTag));
+
+  function showUpgradeError(title: string, message: string, tag?: string) {
+    upgradeErrorTitle = title;
+    upgradeErrorMessage = message;
+    upgradeErrorTag = tag || '';
+    upgradeErrorRepoSource = upgradeInfo?.repo_source || $versionInfo?.repo_source || '';
+    upgradeErrorOpen = true;
+  }
 
   // 从 config store 同步到本地状态（仅初始化和配置外部变更时执行）
   $effect(() => {
@@ -191,7 +211,7 @@
     try {
       upgradeInfo = await checkUpgrade();
     } catch (e) {
-      showToast($_('upgrade.check_failed', { values: { message: errMessage(e) } }), 'error');
+      showUpgradeError($_('upgrade.check_failed_title'), errMessage(e));
     } finally {
       upgradeChecking = false;
     }
@@ -202,12 +222,20 @@
     if (!confirm($_('upgrade.confirm_upgrade', { values: { version: upgradeInfo.latest_version } }))) return;
     upgrading = true;
     try {
-      await doUpgrade();
+      const res = await doUpgrade();
+      if (res && res.ok === false) {
+        showUpgradeError(
+          $_('upgrade.error_dialog_title'),
+          res.message || $_('upgrade.error_unknown'),
+          res.latest_version || upgradeInfo?.latest_version || '',
+        );
+        return;
+      }
       showToast($_('upgrade.upgrade_success'), 'success');
       // 升级后应用会重启，延迟刷新页面
       setTimeout(() => window.location.reload(), 5000);
     } catch (e) {
-      showToast($_('upgrade.upgrade_failed', { values: { message: errMessage(e) } }), 'error');
+      showUpgradeError($_('upgrade.error_dialog_title'), errMessage(e), upgradeInfo?.latest_version || '');
     } finally {
       upgrading = false;
     }
@@ -405,3 +433,21 @@
     </Card>
   {/if}
 </section>
+
+<Dialog bind:open={upgradeErrorOpen}>
+  <h2 class="text-base font-semibold mb-2">{upgradeErrorTitle}</h2>
+  <p class="text-sm text-muted-foreground mb-3 break-all whitespace-pre-wrap">{upgradeErrorMessage}</p>
+  <p class="text-xs text-muted-foreground mb-4">{$_('upgrade.error_dialog_hint')}</p>
+  <div class="flex flex-wrap justify-end gap-2 mt-4">
+    <Button onclick={() => (upgradeErrorOpen = false)}>{$_('upgrade.confirm')}</Button>
+    <Button
+      variant="primary"
+      onclick={() => {
+        window.open(upgradeErrorReleaseUrl, '_blank');
+        upgradeErrorOpen = false;
+      }}
+    >
+      {$_('upgrade.open_release_page', { values: { source: upgradeErrorReleaseSource } })}
+    </Button>
+  </div>
+</Dialog>
