@@ -83,7 +83,7 @@ jobs:
 
       - name: 解析版本号
         id: version
-        uses: dtapps/release-version-action@v1.1.2
+        uses: dtapps/release-version-action@v1.2.2
         with:
           mode: parse
           version: ${{ inputs.version || 'nightly' }}
@@ -92,7 +92,7 @@ jobs:
           nightly_fallback: error
 
       - name: 校验版本号与 tag
-        uses: dtapps/release-version-action@v1.1.2
+        uses: dtapps/release-version-action@v1.2.2
         with:
           mode: validate
           version: ${{ steps.version.outputs.tag }}
@@ -324,7 +324,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.1.8
+        uses: dtapps/release-changelog-action@v1.2.2
         with:
           mode: release
           version: ${{ needs.prepare.outputs.interior_version }}
@@ -375,7 +375,7 @@ jobs:
           fetch-depth: 0
       - name: 生成发版公告正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.1.8
+        uses: dtapps/release-changelog-action@v1.2.2
         with:
           mode: discussions # 输出模式：`changelog`（仅变更内容）/ `release`（完整 Release 正文）/ `issue`（发布信息 + 变更内容）/ `discussions`（同 `issue`）
           version: ${{ env.VERSION }} # 当前版本，接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-alpha.N`、`vX.Y.Z-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`；省略 `v` 时自动补齐
@@ -384,7 +384,7 @@ jobs:
           fetch_history: true # 浅克隆时是否尽力补全 Git 历史
       - name: 发布发版公告
         id: announce
-        uses: dtapps/release-announce-action@v1.1.2
+        uses: dtapps/release-announce-action@v1.2.2
         with:
           mode: discussions # 发布目标：`issue` / `discussions`
           version: ${{ steps.changelog.outputs.version }} # 本次发布版本号；通常取 release-changelog 的 `version` 输出
