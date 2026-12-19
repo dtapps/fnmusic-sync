@@ -1,8 +1,8 @@
-# 公告清理：关闭超过 7 天的版本公告讨论（与 CNB 侧的 announcement-cleanup 同口径）。
+# 公告清理：关闭创建时间超过 7 天的发版公告（Discussions 与 Issue 各一步，与 CNB 侧的 announcement-cleanup.yml 同口径）。
+# 模板名：GitHub Release 公告发布 Action 使用（github-release-announce-action-use）1.3.0
 #
-# GitHub Actions 的 schedule 只认 UTC：UTC 1 点对应北京时间 9 点。
-# Discussions 没有官方专用 action，这里用官方 actions/github-script 调
-# github.rest.discussions.*（与发公告同一个官方客户端）。
+# GitHub Actions 的 schedule 只认 UTC：每天 UTC 01:00 执行。
+# 按发布公告时的 title 模板识别公告（默认 `[发版公告] {{VERSION}}`），与 publish.yml 的发布步骤一致。
 name: 公告清理
 
 on:
@@ -13,79 +13,32 @@ on:
 permissions:
   contents: read
   discussions: write
+  issues: write
 
 jobs:
   cleanup:
+    # 只允许 main 分支执行：workflow_dispatch 在任意分支都能手动触发，这里统一拦截
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     env:
-      # 公告多少天后过期（天）
-      # 令牌：GITHUB_TOKEN 在部分仓库读不到 Discussions（接口 404），配 PAT 覆盖；没配就退回 GITHUB_TOKEN
-      ANNOUNCEMENT_TOKEN: ${{ secrets.ANNOUNCEMENT_TOKEN || secrets.GITHUB_TOKEN }}
+      # 公告多少天后过期（天），Discussions 与 Issue 两个步骤共用
       ANNOUNCEMENT_EXPIRE_DAYS: '7'
     steps:
-      - name: 关闭过期的版本公告讨论
-        uses: actions/github-script@v9
+      # 令牌：默认令牌在部分仓库读不到 Discussions（接口 404），可配 Secret ANNOUNCEMENT_TOKEN
+      # （具备 Discussions: Read and write 的 PAT）覆盖；没配就用平台注入的 GITHUB_TOKEN。
+      - name: 关闭过期发版公告讨论
+        id: cleanup_discussions
+        uses: dtapps/release-announce-action@v1.3.1
         with:
-          github-token: ${{ env.ANNOUNCEMENT_TOKEN }}
-          script: |
-            const owner = context.repo.owner
-            const repo = context.repo.repo
-            const days = parseInt(process.env.ANNOUNCEMENT_EXPIRE_DAYS || '7', 10)
-            const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-            const prefix = '[发版公告] FnMusicSync '
-
-            // GitHub 没有仓库 Discussions 的 REST 端点（REST 里只有 org/team discussions），
-            // 所以列讨论、关讨论都走 GraphQL。
-            const listQuery = `
-              query ($owner: String!, $repo: String!, $cursor: String) {
-                repository(owner: $owner, name: $repo) {
-                  discussions(first: 100, after: $cursor) {
-                    nodes { id number title createdAt }
-                    pageInfo { hasNextPage endCursor }
-                  }
-                }
-              }`
-
-            try {
-              const expired = []
-              let cursor = null
-              for (;;) {
-                const res = await github.graphql(listQuery, { owner, repo, cursor })
-                const page = res.repository.discussions
-                for (const d of page.nodes) {
-                  if (!d.title.startsWith(prefix)) continue
-                  if (new Date(d.createdAt).getTime() >= cutoff) continue
-                  expired.push(d)
-                }
-                if (!page.pageInfo.hasNextPage) break
-                cursor = page.pageInfo.endCursor
-              }
-
-              if (expired.length === 0) {
-                core.info(`没有超过 ${days} 天的版本公告讨论，无需清理`)
-                return 'skipped'
-              }
-
-              // 关讨论只有 closeDiscussion 一个入口；某些仓库/令牌不支持时只报告，交给人工处理。
-              let closed = 0
-              for (const d of expired) {
-                try {
-                  await github.graphql(
-                    `mutation ($id: ID!) { closeDiscussion(input: { discussionId: $id }) { discussion { number } } }`,
-                    { id: d.id },
-                  )
-                  core.info(`已关闭 #${d.number} ${d.title}`)
-                  closed++
-                } catch (err) {
-                  core.warning(`关闭 #${d.number} ${d.title} 失败（${err.message}），请手工关闭`)
-                }
-              }
-              core.info(`共处理 ${expired.length} 条超过 ${days} 天的版本公告讨论，成功关闭 ${closed} 条`)
-              return `closed:${closed}`
-            } catch (err) {
-              const hint = /not found|forbidden|permission|access/i.test(err.message || '')
-                ? '（多半是令牌没有 Discussions 权限：fine-grained PAT 需勾 Discussions: Read and write，配到 secret ANNOUNCEMENT_TOKEN）'
-                : ''
-              core.warning(`公告清理失败${hint}：${err.message}`)
-              return 'failed'
-            }
+          mode: close_discussions # 运行模式：close_discussions 关闭过期的发版公告讨论
+          days: ${{ env.ANNOUNCEMENT_EXPIRE_DAYS }} # 保留天数：创建时间超过它的 open 公告会被关闭；0 表示全部关闭
+          token: ${{ secrets.ANNOUNCEMENT_TOKEN || secrets.GITHUB_TOKEN }} # 具有 Discussions 写权限的 Token
+      # 用平台默认令牌即可（permissions 已声明 issues: write）；ANNOUNCEMENT_TOKEN 只保证 Discussions 权限，
+      # 不用于这一步。加 !cancelled()：上一步失败也照常清理 Issue，两个目标互不影响。
+      - name: 关闭过期发版公告 Issue
+        id: cleanup_issue
+        if: ${{ !cancelled() }}
+        uses: dtapps/release-announce-action@v1.3.1
+        with:
+          mode: close_issue # 运行模式：close_issue 关闭过期的发版公告 Issue
+          days: ${{ env.ANNOUNCEMENT_EXPIRE_DAYS }} # 保留天数：创建时间超过它的 open 公告会被关闭；0 表示全部关闭
