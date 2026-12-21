@@ -22,19 +22,42 @@ on:
 permissions:
   contents: read
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # 去重 Action 需查询历史 workflow run / job
 
-# 并发策略：同一分支的多次触发串行排队，绝不取消「正在运行」的旧运行。
+# 并发策略：同一提交的多次触发串行排队，绝不取消「正在运行」的旧运行。
+# group 用 PR 头提交（push 与 pull_request 对它取值一致），确保同一提交的两个事件
+# 进入同一组；不能用 github.ref（分支）或 github.sha（PR 下为临时合并提交）。
 # cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
 # queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
 # 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
 # 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
 concurrency:
-  group: codecov-${{ github.ref }}
+  group: codecov-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
   queue: max
 
 jobs:
+  # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+  # 轻量去重检查 Job：只查询历史成功记录，不做 checkout、不编译。
+  # 命中同提交同 Job 的历史成功 run 时输出 skip=true，让下方 coverage Job 整体跳过。
+  ci_dedup_check:
+    name: 检查去重
+    runs-on: ubuntu-26.04
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.2
+        with:
+          workflow_file: codecov.yml
+          # 与下方 coverage Job 名一致（Job 未显式命名时按 job id 匹配）
+          job_name: coverage
+
   coverage:
+    needs: ci_dedup_check
+    if: needs.ci_dedup_check.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     # 统一使用预构建的 CI 基础镜像（含 Go/Node/pnpm + 全部 Go 工具链）
     container:
