@@ -1,5 +1,5 @@
 {
-  // 模板：Renovate 配置规范（renovate-config-spec）1.2.5
+  // 模板：Renovate 配置规范（renovate-config-spec）1.2.10
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // 定位：由 Mend 官方托管的 Renovate GitHub App 运行，与 Dependabot 同时生效。
   // 仓库内无 renovate workflow，也不依赖 RENOVATE_TOKEN；徽章由 App 默认开启。
@@ -32,6 +32,21 @@
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
+  // 明文只在 developer.mend.io 的 Credentials 维护，仓库配置里只放引用（需先配好 CNB_DOCKER_TOKEN）。
+  hostRules: [
+    {
+      matchHost: "docker.cnb.build",
+      hostType: "docker",
+      username: "cnb",
+      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+    },
+    {
+      matchHost: "docker.cnb.cool",
+      hostType: "docker",
+      username: "cnb",
+      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+    },
+  ],
   enabledManagers: ["gomod", "npm", "github-actions"],
   // 依赖更新必须人工确认后再合并；CI 门禁与覆盖率口径见 docs/contributing.md。
   automerge: false,
