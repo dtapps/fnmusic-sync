@@ -198,14 +198,14 @@ GORELEASER_LINUX_APK_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' |
 GORELEASER_LINUX_PACMAN_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-([A-Za-z]+)\.([0-9]+)$$/\1\2/' -e 's/-([A-Za-z]+)$$/\1/')
 GORELEASER_LINUX_FPK_VERSION = $(GORELEASER_LINUX_DEB_VERSION)
 
-# ===== UPX 压缩（默认开启）=====
-# GORELEASER_UPX_LINUX_ENABLED ?= true：默认开启 Linux UPX，主程序与 fpk 变体两条 build
-# 都生效；关闭用 GORELEASER_UPX_LINUX_ENABLED=false（PATH 里没有 upx 时 goreleaser 也自动跳过）。
+# ===== UPX 压缩（默认关闭）=====
+# GORELEASER_UPX_LINUX_ENABLED ?= false：默认关闭 Linux UPX（主程序与 fpk 变体两条 build
+# 都生效）；开启用 GORELEASER_UPX_LINUX_ENABLED=true（PATH 里没有 upx 时 goreleaser 也自动跳过）。
 # GORELEASER_UPX_COMPRESS=auto|default|1|9|best（默认 auto）：auto 下 snapshot 目标与
 # tag 含 -nightly. 的版本用 1（快），其余用 default（UPX 官方默认，省略 compress）；
 # 显式赋值优先，snapshot 目标也不覆盖显式值。
 # 等级在 Makefile 里算好后注入 UPX_LINUX_ENABLED / UPX_LEVEL。
-GORELEASER_UPX_LINUX_ENABLED ?= true
+GORELEASER_UPX_LINUX_ENABLED ?= false
 GORELEASER_UPX_COMPRESS ?= auto
 GORELEASER_UPX_AUTO_LEVEL = $(if $(findstring -nightly.,$(GORELEASER_RAW_VERSION)),1,default)
 GORELEASER_UPX_LEVEL = $(if $(filter auto,$(GORELEASER_UPX_COMPRESS)),$(GORELEASER_UPX_AUTO_LEVEL),$(GORELEASER_UPX_COMPRESS))

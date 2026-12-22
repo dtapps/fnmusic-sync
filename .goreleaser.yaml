@@ -1,4 +1,4 @@
-# GoReleaser 打包规范（仅 Linux，含 fpk）（goreleaser-packaging-spec-linux-only-with-fpk）
+# GoReleaser 打包规范（仅 Linux，含 fpk）（goreleaser-packaging-spec-linux-only-with-fpk）1.2.9
 #
 # GoReleaser 配置：CNB / GitHub 的构建与打包入口。
 #
@@ -102,7 +102,7 @@ builds:
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogProjectID={{ envOrDefault "POSTHOG_PROJECT_ID" "" }}'
       - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.DropPrivileges={{ envOrDefault "DROP_PRIVILEGES" "false" }}'
 
-# UPX 默认开启（linux），关闭用 make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false。
+# UPX 默认关闭（linux），开启用 make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true。
 # 当前模板只构建 Linux；darwin / windows 不在本模板范围内。
 upx:
   - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "default") }}'
