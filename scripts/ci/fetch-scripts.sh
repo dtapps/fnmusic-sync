@@ -18,8 +18,8 @@
 #   sh scripts/ci/fetch-scripts.sh --with release     # 额外拉发布脚本（generate-*.sh）
 #   sh scripts/ci/fetch-scripts.sh --with skill       # 额外拉 skill 版本号同步脚本
 #   sh scripts/ci/fetch-scripts.sh --with fpk         # 额外拉 fpk 打包脚本
-#   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本
-#   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 fpk + wails3 全部脚本
+#   sh scripts/ci/fetch-scripts.sh --with wails3      # 额外拉 wails3 打包脚本（scripts/goreleaser/package-*.go）
+#   sh scripts/ci/fetch-scripts.sh --with goreleaser  # 额外拉 goreleaser 打包脚本（fpk + wails3）
 #   sh scripts/ci/fetch-scripts.sh --with release,fpk # 逗号分隔可组合，也可重复 --with
 #   sh scripts/ci/fetch-scripts.sh delete-release.sh  # 只处理指定脚本（可多个，也可写全路径）
 #
@@ -62,10 +62,11 @@
 #   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
 #   skill       额外下载 scripts/ci/sync-skill-version.sh（同步 skills/*/SKILL.md 的 version）
 #   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
-#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 sync-wails3-version.sh sync-wails3-ldflags.sh → scripts/goreleaser/ 下
-#   goreleaser  等价于 fpk + wails3（组合写法：--with release,goreleaser）
+#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/package-linux.go、package-darwin.go、
+#               package-windows.go → scripts/goreleaser/package-linux.go、package-darwin.go、package-windows.go
+#   goreleaser  等价于 fpk + wails3
 # 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
-#       只能从四个仓库源取；四个仓库源全不可达时这几项会失败，基础清单不受影响。
+#       只能从四个仓库源取；四个仓库源全不可达时该项会失败，基础清单不受影响。
 #
 # 环境变量：
 #   CI_TEMPLATES_SOURCE      cnb | github | gitee | gitlab | jsdelivr | unpkg | npm | npmmirror | tencent，等价于 --source
@@ -144,10 +145,14 @@ scripts/ci/generate-git-commit.sh
 EOF
 }
 
-# 通用 skill 版本号同步脚本：源路径与落盘路径一致，放在 scripts/ci/ 下
+# 通用 skill 脚本：源路径与落盘路径一致，放在 scripts/ci/ 下
 group_skill() {
   cat <<'EOF'
 scripts/ci/sync-skill-version.sh
+scripts/ci/changed-skills.sh
+scripts/ci/publish-skillhub.sh
+scripts/ci/publish-clawhub.sh
+scripts/ci/publish-secure-skills.sh
 EOF
 }
 
@@ -158,10 +163,12 @@ skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh:scripts/gorelea
 EOF
 }
 
+# wails3 skill 的打包脚本在模板仓库里位于 skills/ 下，业务仓库统一落到 scripts/goreleaser/
 group_wails3() {
   cat <<'EOF'
-skills/goreleaser-packaging-spec-wails3/scripts/sync-wails3-version.sh:scripts/goreleaser/sync-wails3-version.sh
-skills/goreleaser-packaging-spec-wails3/scripts/sync-wails3-ldflags.sh:scripts/goreleaser/sync-wails3-ldflags.sh
+skills/goreleaser-packaging-spec-wails3/scripts/package-linux.go:scripts/goreleaser/package-linux.go
+skills/goreleaser-packaging-spec-wails3/scripts/package-darwin.go:scripts/goreleaser/package-darwin.go
+skills/goreleaser-packaging-spec-wails3/scripts/package-windows.go:scripts/goreleaser/package-windows.go
 EOF
 }
 
