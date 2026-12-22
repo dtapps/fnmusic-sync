@@ -108,6 +108,7 @@ jobs:
       image: ghcr.io/dtapps/golang/fnpack:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
     outputs:
       interior_version: ${{ steps.gen.outputs.interior_version }}
       interior_release_title: ${{ steps.gen.outputs.interior_release_title }}
@@ -178,6 +179,7 @@ jobs:
       image: ghcr.io/dtapps/golang/fnpack:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
     steps:
       - name: 检出代码
         uses: actions/checkout@v7

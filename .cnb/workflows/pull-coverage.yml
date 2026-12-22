@@ -15,6 +15,7 @@
       - ./scripts/ci:copy-on-write # 模板脚本缓存；卷会整体挂载该目录，同步前需先还原跟踪文件
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
   stages:
     - name: 同步脚本
       script: |
@@ -63,6 +64,7 @@
       - ./scripts/ci:copy-on-write # 模板脚本缓存；卷会整体挂载该目录，同步前需先还原跟踪文件
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
   stages:
     - name: 同步脚本
       script: |

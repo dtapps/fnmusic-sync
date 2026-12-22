@@ -78,6 +78,7 @@
   # FNPACK_DEVELOPER_CRT，以及可选的 FNPACK_REQUIRE_SIGN=1；未配置时打未签名包。
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
   stages:
     # 与「版本门禁」pipeline 配对：parse + validate 成功后才拿得到版本号，
     # 后续构建、打包、发布全部排在这一步之后。

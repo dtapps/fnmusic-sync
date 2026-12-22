@@ -64,6 +64,7 @@ jobs:
       image: ghcr.io/dtapps/golang/fnpack:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
     env:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:

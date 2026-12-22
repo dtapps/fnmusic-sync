@@ -66,6 +66,7 @@ jobs:
       image: ghcr.io/dtapps/golang/fnpack:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
     env:
       COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
     steps:

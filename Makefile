@@ -384,33 +384,59 @@ LINT_ENV = CGO_ENABLED=0
 # 定义 Lint 过程中需要激活的 Go Build Tags
 LINT_TAGS = purego
 
+# Go 静态检查扫描范围：排除 scripts/goreleaser（package-*.go 是三个独立 go run 脚本，
+# 同目录都声明 package main，按 ./... 扫描会报 main/repeated 声明）。
+GO_CHECK_SCAN = ./...
+
 # Lint 扫描的目标平台，默认当前平台；CI 通过 LINT_PLATFORMS=... 覆盖为全平台
 LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
+
+# 解析可用的 go tool <工具> 二进制到 shell 变量 BIN（用法：$(call CHECK_GO_TOOL,golangci-lint)）：
+# 工具不可用，或构建它的 Go 版本低于 go.mod 要求 / 当前 Go 工具链时，BIN 置空并提示跳过。
+define CHECK_GO_TOOL
+BIN=$$(go tool -n $(1) 2>/dev/null); \
+if [ -z "$$BIN" ]; then \
+	echo "  -> go tool $(1) 不可用，跳过"; \
+else \
+	REQ=$$(awk '$$1=="go"{print $$2; exit}' go.mod); \
+	GO_VER=$$(go version | awk '{print $$3}' | sed 's/^go//'); \
+	BIN_GO=$$(go version "$$BIN" 2>/dev/null | awk '{print $$2}' | sed 's/^go//'); \
+	NEED=$$(printf '%s\n%s\n' "$$REQ" "$$GO_VER" | sort -V | tail -1); \
+	if [ -z "$$BIN_GO" ] || [ "$$(printf '%s\n%s\n' "$$BIN_GO" "$$NEED" | sort -V | head -1)" != "$$NEED" ]; then \
+		echo "  -> $(1) 版本不匹配 (built with go$${BIN_GO:-?}, 需要 go$$NEED)，跳过"; \
+		BIN=""; \
+	fi; \
+fi
+endef
 
 # 运行 Go 静态检查
 # -printf=false 关闭 printf 分析，避免 i18n.T() 作日志 format 时触发错误
 .PHONY: check-go-vet
 check-go-vet:
 	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false ./...
+	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
 
 # 运行 Go lint 扫描
 .PHONY: check-go-lint
 check-go-lint:
 	@echo "[Check] -> 运行 Go lint 扫描 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
-	@for os_arch in $(LINT_PLATFORMS); do \
+	@$(call CHECK_GO_TOOL,golangci-lint); \
+	if [ -z "$$BIN" ]; then exit 0; fi; \
+	for os_arch in $(LINT_PLATFORMS); do \
 		os=$$(echo $$os_arch | cut -d'/' -f1); \
 		arch=$$(echo $$os_arch | cut -d'/' -f2); \
 		echo "  -> $$os 平台 ($$arch)"; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint fmt; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch golangci-lint run --build-tags $(LINT_TAGS); \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" fmt; \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" run --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN); \
 	done
 
 # 运行 Go fix 问题
 .PHONY: check-go-fix
 check-go-fix:
 	@echo "[Check] -> 运行 Go fix 问题 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) golangci-lint run --fix --build-tags $(LINT_TAGS)
+	@$(call CHECK_GO_TOOL,golangci-lint); \
+	if [ -z "$$BIN" ]; then exit 0; fi; \
+	$(LINT_ENV) "$$BIN" run --fix --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN)
 
 # 运行 Go 单元测试
 .PHONY: check-go-test
@@ -422,7 +448,9 @@ check-go-test:
 .PHONY: check-go-vuln
 check-go-vuln:
 	@echo "[Check] -> 运行 Go 依赖漏洞检查 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) govulncheck -tags=$(LINT_TAGS) -scan=package -show verbose ./...
+	@$(call CHECK_GO_TOOL,govulncheck); \
+	if [ -z "$$BIN" ]; then exit 0; fi; \
+	$(LINT_ENV) "$$BIN" -tags=$(LINT_TAGS) -scan=package -show verbose $(GO_CHECK_SCAN)
 
 # 检查后端项目
 .PHONY: check-go

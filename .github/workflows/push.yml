@@ -50,6 +50,7 @@ jobs:
       image: ghcr.io/dtapps/golang/fnpack:latest
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
     steps:
       # 去重检查：同提交同 Job 已成功过时，下方耗时步骤整体跳过。
       # 矩阵 Job 不能用 needs/matrix 做 Job 级 if，故用步骤级 if。
@@ -63,10 +64,12 @@ jobs:
           arch: ${{ matrix.goarch }}
 
       - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v7
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
+        if: steps.dedup.outputs.skip != 'true'
         uses: dtapps/ci-templates@v1.3.4
         with:
           with: fpk
@@ -75,6 +78,7 @@ jobs:
       # 命中已下载模块，避免重复从 proxy 拉取。镜像内 GOPATH=/go。
       # key 带上架构：amd64 与 arm64 的缓存不能混用。
       - name: 缓存 Go module
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ env.GO_PATH_DIR }}/pkg/mod
@@ -84,6 +88,7 @@ jobs:
 
       # 缓存 Go 编译缓存（~/.cache/go-build），避免每次全量重编。
       - name: 缓存 Go build 缓存
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/.cache/go-build', env.HOME) }}
@@ -94,12 +99,14 @@ jobs:
       # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
       # 写入 $GITHUB_ENV 供下方缓存步骤引用。
       - name: 获取 pnpm store 目录
+        if: steps.dedup.outputs.skip != 'true'
         id: pnpm-store
         shell: bash
         run: echo "PNPM_STORE_DIR=$(pnpm config get store-dir)" >> "$GITHUB_ENV"
 
       # 自定义缓存 pnpm store，按 lockfile hash 命中，pnpm install 命中后跳过从 registry 下载。
       - name: 缓存 pnpm store
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_DIR }}
@@ -120,6 +127,7 @@ jobs:
         run: make sqlc
 
       # - name: 格式化/修复项目
+      #   if: steps.dedup.outputs.skip != 'true'
       #   run: make format
 
       - name: 运行 Go 静态检查
