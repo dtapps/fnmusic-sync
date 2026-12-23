@@ -30,8 +30,6 @@ concurrency:
   queue: max
 
 jobs:
-  # Linux：与 release.yml 的 build-linux 一致，使用统一 CI 镜像（含 Go/Node/pnpm +
-  # GTK/WebKit + 全部 Go 工具链），按 amd64 / arm64 两个目标并行检查。
   check-linux:
     name: check-linux (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }})
     strategy:
@@ -95,6 +93,16 @@ jobs:
           key: ${{ runner.os }}-${{ matrix.goarch }}-go-build-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.goarch }}-go-build-
+
+      # 缓存 golangci-lint 分析缓存（~/.cache/golangci-lint），避免每次全量重新分析。
+      - name: 缓存 golangci-lint 缓存
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ${{ format('{0}/.cache/golangci-lint', env.HOME) }}
+          key: ${{ runner.os }}-${{ matrix.goarch }}-golangci-lint-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.goarch }}-golangci-lint-
 
       # 动态获取 pnpm 实际 store 目录（受 PNPM_HOME / 配置影响，写死路径可能 Miss），
       # 写入 $GITHUB_ENV 供下方缓存步骤引用。

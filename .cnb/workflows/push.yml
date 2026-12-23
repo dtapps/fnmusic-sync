@@ -10,6 +10,7 @@
     image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
     volumes:
       - /root/.cache/go-build:copy-on-write # Go 构建缓存 - 加速编译
+      - /root/.cache/golangci-lint:copy-on-write # 缓存 golangci-lint 分析缓存，避免每次全量重新分析。
       - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储 - 加速前端依赖安装
       - /go/pkg/mod:copy-on-write # 仅缓存 Go 模块下载，避免覆盖镜像内预装的 /go/bin 工具
       - ./scripts/ci:copy-on-write # 模板脚本缓存；卷会整体挂载该目录，同步前需先还原跟踪文件
@@ -36,13 +37,13 @@
     #   script: make check-go-vet
 
     - name: 运行 Go 构建检查
-      env:
-        LINT_PLATFORMS: linux/amd64,linux/arm64
+      # env:
+      #   LINT_PLATFORMS: linux/amd64,linux/arm64
       script: make check-go-build
 
     - name: 运行 Go lint 扫描
-      env:
-        LINT_PLATFORMS: linux/amd64,linux/arm64
+      # env:
+      #   LINT_PLATFORMS: linux/amd64,linux/arm64
       script: make check-go-lint
 
     # - name: 运行 Go fix 问题
