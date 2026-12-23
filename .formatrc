@@ -32,6 +32,7 @@ JSONFMT_ARGS=(.)
 JSON_GLOB="*.json"
 JSON_TARGETS=(
   "cmd/frontend/"
+  "cmd/frontend/package.json"
   "fpkg/app/ui/config"
   "fpkg/config/privilege"
   "fpkg/config/resource"

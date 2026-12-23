@@ -1,5 +1,5 @@
 {
-  // 模板：Renovate 配置规范（renovate-config-spec）1.2.10
+  // 模板：Renovate 配置规范（renovate-config-spec）1.4.3
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // 定位：由 Mend 官方托管的 Renovate GitHub App 运行，与 Dependabot 同时生效。
   // 仓库内无 renovate workflow，也不依赖 RENOVATE_TOKEN；徽章由 App 默认开启。
@@ -21,7 +21,7 @@
   separateMinorPatch: false,
   // 新版本发布等待时间与 dependabot.yml 的 cooldown 逐生态保持一致：
   // gomod / github-actions 为 0 天（不等待，用默认值），npm 为 1 天（见下方 npm packageRule）。
-  // 集中查看待处理更新；只扫描项目实际使用的三类依赖。
+  // 集中查看待处理更新；只扫描项目实际使用的四类依赖（Go / 前端 / GitHub Actions / 自定义 Action 版本）。
   // 本仓库无 Dockerfile（CI 镜像由独立项目构建，见 docs/ci-image.md），不启用 dockerfile。
   dependencyDashboard: true,
   // 自动创建 PR，与 Dependabot 同时生效（不再等待 Dashboard 人工勾选）。
@@ -32,22 +32,18 @@
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
-  // 明文只在 developer.mend.io 的 Credentials 维护，仓库配置里只放引用（需先配好 CNB_DOCKER_TOKEN）。
-  hostRules: [
+  enabledManagers: ["gomod", "npm", "github-actions", "custom.regex"],
+  // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
+  customManagers: [
     {
-      matchHost: "docker.cnb.build",
-      hostType: "docker",
-      username: "cnb",
-      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
-    },
-    {
-      matchHost: "docker.cnb.cool",
-      hostType: "docker",
-      username: "cnb",
-      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
+      matchStrings: [
+        // RE2 不支持前后断言；^ / $ 只匹配整个文件首尾，不要用行首锚点
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?",
+      ],
     },
   ],
-  enabledManagers: ["gomod", "npm", "github-actions"],
   // 依赖更新必须人工确认后再合并；CI 门禁与覆盖率口径见 docs/contributing.md。
   automerge: false,
   packageRules: [
@@ -85,9 +81,6 @@
     // ---------- 前端（cmd/frontend，pnpm） ----------
     {
       matchManagers: ["npm"],
-      // package.json 的依赖全部位于 devDependencies，与 Dependabot 的 build(deps-dev) 保持一致。
-      matchDepTypes: ["devDependencies"],
-      commitMessagePrefix: "build(deps-dev):",
       postUpdateOptions: ["pnpmDedupe"],
       addLabels: ["frontend"],
       // 与 dependabot.yml 中 npm 的 cooldown.default-days: 1 保持一致。
@@ -98,6 +91,14 @@
       matchUpdateTypes: ["minor", "patch", "digest"],
       groupName: "前端依赖（非 major）",
     },
+    // package.json 的依赖全部位于 devDependencies，与 Dependabot 的 build(deps-dev) 保持一致。
+    {
+      matchManagers: ["npm"],
+      matchDepTypes: ["devDependencies"],
+      commitMessagePrefix: "build(deps-dev):",
+    },
+    // pnpm 版本由统一 CI 镜像提供并通过 make update-deps-pnpm 人工更新，禁用 packageManager 字段的自动升级。
+    {matchManagers: ["npm"], matchDepTypes: ["packageManager"], enabled: false},
     // ---------- GitHub Actions ----------
     {
       matchManagers: ["github-actions"],
@@ -109,6 +110,19 @@
       matchManagers: ["github-actions"],
       matchUpdateTypes: ["minor", "patch", "digest"],
       groupName: "GitHub Actions（非 major）",
+    },
+    // ---------- 自定义 Action 工具版本（custom.regex） ----------
+    // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
+    {
+      matchManagers: ["custom.regex"],
+      addLabels: ["github-actions"],
+      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "自定义 Action 工具版本（非 major）",
     },
   ],
 }
