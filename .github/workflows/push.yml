@@ -79,22 +79,27 @@ jobs:
 
       - name: 安装全部 Go 依赖
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make deps-go
 
       - name: 安装全部前端依赖
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make deps-node
 
       - name: 生成 sqlc 代码
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make sqlc
 
       # - name: 格式化/修复项目
       #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
       #   run: make format
 
       # - name: 运行 Go 静态检查
       #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
       #   run: make check-go-vet
 
       # 矩阵 include 只有一个平台时，动态把 lint 扩展到全平台（linux/darwin/windows × amd64/arm64，共 6 个）；
@@ -110,36 +115,45 @@ jobs:
 
       - name: 运行 Go lint 扫描
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-go-lint
 
       # - name: 运行 Go fix 问题
       #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
       #   run: make check-go-fix
 
       - name: 运行 Go 单元测试
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-go-test
 
       - name: 运行 Go 依赖漏洞检查
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-go-vuln
 
       - name: 同步前端依赖 (确保环境一致)
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-node-install
 
       - name: 检查前端安全漏洞 (仅高危阻断)
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-node-audit
 
       - name: 检查前端过时依赖
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-node-outdated
 
       - name: 检测前端未使用的依赖 (knip)
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-node-knip
 
       - name: 运行前端单元测试
         if: steps.dedup.outputs.skip != 'true'
+        shell: bash
         run: make check-node-vitest

@@ -20,6 +20,7 @@
 #   scripts/format.sh shell        # 仅 Shell 脚本
 #   scripts/format.sh markdown     # 仅 Markdown
 #   scripts/format.sh docker       # 仅 Dockerfile
+#   scripts/format.sh tools        # 把上面用到的工具写进 go.mod（go get -tool）
 #
 # 移植到其它项目：
 #   复制本脚本与 scripts/lib.sh，再在项目根写一个 .formatrc（参数 / 目标 / 排除等
@@ -76,6 +77,18 @@ SHFMT_CMD="shfmt"
 SHFMT_INSTALL="go install mvdan.cc/sh/v3/cmd/shfmt@latest"
 DOCKERFMT_CMD="dockerfmt"
 DOCKERFMT_INSTALL="go install github.com/reteps/dockerfmt@latest"
+
+# 写入 go.mod 的工具包（scripts/format.sh tools 用），与上面的安装提示一一对应。
+# 写进去之后由 go.mod 的 tool 指令管理版本，调用方式为 `go tool <名称>`。
+TOOL_PACKAGES=(
+  github.com/google/yamlfmt/cmd/yamlfmt
+  github.com/itchyny/gojq/cmd/gojq
+  github.com/mitranim/jsonfmt/jsonfmt
+  github.com/wasilibs/go-sql-formatter/v15/cmd/sql-formatter
+  github.com/Kunde21/markdownfmt
+  mvdan.cc/sh/v3/cmd/shfmt
+  github.com/reteps/dockerfmt
+)
 
 # YAML：配置文件（留空或文件不存在则用工具默认配置）、额外参数
 YAMLFMT_CONF=".yamlfmt"
@@ -150,13 +163,20 @@ FORMAT_CONFIG="${FORMAT_CONFIG:-$ROOT_DIR/.formatrc}"
 # 帮助信息不依赖配置，配置文件缺失时也能看。
 case "${1:-}" in
   -h | --help)
-    printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|all]\n' "$0"
+    printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|tools|all]\n' "$0"
     printf '配置: %s（可用 FORMAT_CONFIG 指定）\n' "$FORMAT_CONFIG"
+    printf 'tools: 把格式化工具写进 go.mod（go get -tool），不需要配置文件\n'
     exit 0
     ;;
 esac
 
-if [ ! -f "$FORMAT_CONFIG" ]; then
+# tools 模式只改 go.mod，不读 .formatrc，所以不要求配置文件存在。
+NEED_CONFIG=1
+if [ "${1:-}" = "tools" ]; then
+  NEED_CONFIG=0
+fi
+
+if [ "$NEED_CONFIG" = "1" ] && [ ! -f "$FORMAT_CONFIG" ]; then
   printf '❌ 未找到配置文件: %s\n' "$FORMAT_CONFIG" >&2
   printf '   本脚本必须先有项目配置才能运行：照仓库里 .formatrc 的样子建一份，\n' >&2
   printf '   或用 FORMAT_CONFIG=<路径> 指定已有配置。\n' >&2
@@ -166,8 +186,10 @@ fi
 # 配置文件只做变量赋值、不应产生输出；变量都已在上方定义，set -u 下也安全。
 # 配置写错时 bash 会打印出错位置并直接中止脚本（不用额外做语法预检：
 # macOS 自带的 bash 3.2 对「括号未闭合」这类 EOF 错误，`bash -n` 会误返回 0）。
-# shellcheck source=/dev/null
-source "$FORMAT_CONFIG"
+if [ "$NEED_CONFIG" = "1" ]; then
+  # shellcheck source=/dev/null
+  source "$FORMAT_CONFIG"
+fi
 
 ###############################################################################
 
@@ -592,6 +614,39 @@ fmt_sql() {
   snapshot_end "SQL" "${sql_files[@]}"
 }
 
+# install_tools：把格式化工具写进 go.mod 的 tool 指令（go get -tool）。
+#
+# 只改 go.mod / go.sum，不做格式化，也不需要 .formatrc。
+# 写完之后 tool_cmd 的第一段就优先命中 `go tool <名称>`，版本随 go.mod 走。
+install_tools() {
+  if [ ! -f go.mod ]; then
+    printf '❌ tools 模式需要在 Go 项目根目录运行（未找到 go.mod）\n' >&2
+    return 1
+  fi
+  if ! command -v go >/dev/null 2>&1; then
+    printf '❌ 未找到 go 命令，无法写入 go.mod\n' >&2
+    return 1
+  fi
+
+  local pkg ok=0 failed=0
+  for pkg in ${TOOL_PACKAGES[@]+"${TOOL_PACKAGES[@]}"}; do
+    log "写入 go.mod: $pkg"
+    # go get -tool 是 Go 1.24+ 的能力，低版本会在这一步失败并落到下面的提示。
+    if go get -tool "${pkg}@latest"; then
+      ok=$((ok + 1))
+    else
+      printf '❌ 写入失败（go get -tool 需要 Go 1.24+）: %s\n' "$pkg" >&2
+      failed=$((failed + 1))
+    fi
+  done
+
+  if [ "$failed" -ne 0 ]; then
+    printf '❌ %d 个工具写入失败，%d 个成功；请核对 go.mod / go.sum 的改动。\n' "$failed" "$ok" >&2
+    return 1
+  fi
+  log "已写入 $ok 个工具，之后由 go tool <名称> 调用（版本随 go.mod）"
+}
+
 main() {
   case "${1:-all}" in
     yaml)
@@ -615,6 +670,9 @@ main() {
     docker)
       run_step "Dockerfile 格式化" fmt_docker
       ;;
+    tools)
+      run_step "工具写入 go.mod" install_tools
+      ;;
     all)
       run_step "YAML 格式化" fmt_yaml
       run_step "JSON 格式化" fmt_json
@@ -625,7 +683,7 @@ main() {
       run_step "Dockerfile 格式化" fmt_docker
       ;;
     *)
-      printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|all]\n' "$0" >&2
+      printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|tools|all]\n' "$0" >&2
       exit 2
       ;;
   esac

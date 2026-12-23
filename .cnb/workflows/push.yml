@@ -4,8 +4,6 @@
   name: 自检
   runner:
     tags: cnb:arch:amd64 # 指定 Runner 必须有这个标签
-  services:
-    - docker # 启用 Docker 服务（用于 docker build/push）
   docker:
     image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
     # 工作流缓存规范（workflow-cache-spec）1.3.6
@@ -18,6 +16,7 @@
   env:
     GIT_SHIM_SAFE_DIRECTORY: 'true'
     GOTOOLCHAIN: auto
+    # LINT_PLATFORMS: linux/amd64,linux/arm64
   stages:
     - name: 同步脚本
       script: |
@@ -38,13 +37,9 @@
     #   script: make check-go-vet
 
     - name: 运行 Go 构建检查
-      # env:
-      #   LINT_PLATFORMS: linux/amd64,linux/arm64
       script: make check-go-build
 
     - name: 运行 Go lint 扫描
-      # env:
-      #   LINT_PLATFORMS: linux/amd64,linux/arm64
       script: make check-go-lint
 
     # - name: 运行 Go fix 问题
