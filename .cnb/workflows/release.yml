@@ -61,10 +61,12 @@
     - docker # 启用 Docker 服务（用于 docker build/push）
   docker:
     image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
+    # 工作流缓存规范（workflow-cache-spec）1.3.6
     volumes:
-      - /root/.cache/go-build:copy-on-write # Go 构建缓存 - 加速编译
-      - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储 - 加速前端依赖安装
-      - /go/pkg/mod:copy-on-write # 仅缓存 Go 模块下载，避免覆盖镜像内预装的 /go/bin 工具
+      - /go/pkg/mod:copy-on-write # Go 模块缓存，只挂 pkg/mod，避免覆盖镜像内预装的 /go/bin 工具
+      - /root/.cache/go-build:copy-on-write # Go 构建缓存，加速编译
+      - /root/.cache/golangci-lint:copy-on-write # golangci-lint 分析缓存，避免每次全量重新分析
+      - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储，加速前端依赖安装
       - ./scripts/ci:copy-on-write # 模板脚本缓存；卷会整体挂载该目录，同步前需先还原跟踪文件
   # 导入外部环境变量/配置。多文件必须用 YAML 数组（逗号分隔字符串不生效）；
   # 同名变量后面的覆盖前面的，故项目专属的 fnmusic-sync.yml 放在通用 github.yml 之后。
