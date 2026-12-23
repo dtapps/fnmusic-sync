@@ -102,13 +102,6 @@ jobs:
   prepare:
     needs: version-gate
     runs-on: ubuntu-26.04
-    # 直接使用统一共享的 CI 镜像（含 Go/Node/pnpm + GTK/WebKit + 全部 Go 工具链），
-    # 由 dtapps 统一维护并推送到 GHCR，无需本仓库自行构建（原 ci-image.yml 已删除）。
-    container:
-      image: ghcr.io/dtapps/golang/fnpack:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
-        GOTOOLCHAIN: auto
     outputs:
       interior_version: ${{ steps.gen.outputs.interior_version }}
       interior_release_title: ${{ steps.gen.outputs.interior_release_title }}
@@ -128,7 +121,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.6
+        uses: dtapps/ci-templates@v1.4.0
         with:
           with: fpk
 
@@ -192,18 +185,20 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.6
+        uses: dtapps/ci-templates@v1.4.0
         with:
           with: fpk
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.3.6
+        uses: dtapps/ci-templates/actions/cache@v1.4.0
 
       - name: 安装全部 Go 依赖
+        shell: bash
         run: make deps-go
 
       - name: 安装全部前端依赖
+        shell: bash
         run: make deps-node
 
       # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
@@ -256,7 +251,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.6
+        uses: dtapps/ci-templates@v1.4.0
         with:
           with: fpk
 

@@ -73,27 +73,32 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.3.6
+        uses: dtapps/ci-templates@v1.4.0
         with:
           with: fpk
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.3.6
+        uses: dtapps/ci-templates/actions/cache@v1.4.0
 
       - name: 安装全部 Go 依赖
+        shell: bash
         run: make deps-go
 
       - name: 安装全部前端依赖
+        shell: bash
         run: make deps-node
 
       - name: 生成 Go 测试覆盖率与测试报告
+        shell: bash
         run: make junit-go # 产出 coverage.out + go-test-report.xml
 
       - name: 生成前端测试覆盖率
+        shell: bash
         run: make cover-node # 产出 cmd/frontend/coverage/lcov.info
 
       - name: 生成前端测试报告
+        shell: bash
         run: make junit-node # 产出 cmd/frontend/coverage/junit.xml
 
       - name: 上传 Go 覆盖率到 Codecov
@@ -113,6 +118,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: 构建前端
+        shell: bash
         run: make build-frontend
 
       - name: 上传测试结果到 Codecov
