@@ -32,14 +32,21 @@
     # - name: 格式化/修复项目
     #   script: make format
 
-    - name: 运行 Go 静态检查
-      script: make check-go-vet
+    # - name: 运行 Go 静态检查
+    #   script: make check-go-vet
+
+    - name: 运行 Go 构建检查
+      env:
+        LINT_PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
+      script: make check-go-build
 
     - name: 运行 Go lint 扫描
+      env:
+        LINT_PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
       script: make check-go-lint
 
-    - name: 运行 Go fix 问题
-      script: make check-go-fix
+    # - name: 运行 Go fix 问题
+    #   script: make check-go-fix
 
     - name: 运行 Go 单元测试
       script: make check-go-test

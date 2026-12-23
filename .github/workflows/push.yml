@@ -130,17 +130,28 @@ jobs:
       #   if: steps.dedup.outputs.skip != 'true'
       #   run: make format
 
-      - name: 运行 Go 静态检查
+      # - name: 运行 Go 静态检查
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   run: make check-go-vet
+
+      # 矩阵 include 只有一个平台时，动态把 lint 扩展到全平台（linux/darwin/windows × amd64/arm64，共 6 个）；
+      # 多个矩阵项时保持默认 host 平台，避免每个 Job 重复全平台扫描。
+      - name: 设置 LINT_PLATFORMS
+        if: steps.dedup.outputs.skip != 'true' && strategy.job-total == 1
+        run: echo "LINT_PLATFORMS=linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64" >> "$GITHUB_ENV"
+
+      - name: 运行 Go 构建检查
         if: steps.dedup.outputs.skip != 'true'
-        run: make check-go-vet
+        shell: bash
+        run: make check-go-build
 
       - name: 运行 Go lint 扫描
         if: steps.dedup.outputs.skip != 'true'
         run: make check-go-lint
 
-      - name: 运行 Go fix 问题
-        if: steps.dedup.outputs.skip != 'true'
-        run: make check-go-fix
+      # - name: 运行 Go fix 问题
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   run: make check-go-fix
 
       - name: 运行 Go 单元测试
         if: steps.dedup.outputs.skip != 'true'
