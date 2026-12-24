@@ -10,6 +10,7 @@ require (
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/go-github/v93 v93.0.0
+	github.com/google/go-github/v94 v94.0.0
 	github.com/kardianos/service v1.3.0
 	github.com/posthog/posthog-go/v2 v2.24.0
 	github.com/spf13/cobra v1.10.2
