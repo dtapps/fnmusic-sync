@@ -394,8 +394,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgm
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/posthog/posthog-go/v2 v2.24.0 h1:A788Q8lsEpQo2PrpU9gzHjmO1l3niYBfgN4bbkrgsI8=
-github.com/posthog/posthog-go/v2 v2.24.0/go.mod h1:mW0JGRZVYAjRA7Mv6gVmVxoLOXA8SrtsC4BwaSWOUc0=
+github.com/posthog/posthog-go/v2 v2.24.1 h1:xggaQr3RE8kV5EBkPOY9/ik8XW7+AzcRE2w3LhpSyG8=
+github.com/posthog/posthog-go/v2 v2.24.1/go.mod h1:mW0JGRZVYAjRA7Mv6gVmVxoLOXA8SrtsC4BwaSWOUc0=
 github.com/prometheus/client_golang v1.24.1 h1:JnJkREXzWxUdCuPFpIWZiPispT9xVV59uiuyR2bPlnU=
 github.com/prometheus/client_golang v1.24.1/go.mod h1:F+oSRECHg4sse5ucfYpYDeIv/hu68Zo0uoHKetWnzcE=
 github.com/prometheus/client_model v0.6.2 h1:oBsgwpGs7iVziMvrGhE53c/GrLUsZdHnqNwqPLxwZyk=
