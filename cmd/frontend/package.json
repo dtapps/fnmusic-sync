@@ -9,7 +9,7 @@
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "clsx": "^2.1.1",
-    "knip": "^6.57.0",
+    "knip": "^6.58.0",
     "oxlint": "^1.99.0",
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",
