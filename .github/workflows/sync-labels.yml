@@ -16,5 +16,5 @@ permissions:
 
 jobs:
   sync:
-    uses: dtapps/ci-templates/.github/workflows/sync-labels.yml@v1.5.0
+    uses: dtapps/ci-templates/.github/workflows/sync-labels.yml@v1.5.2
     secrets: inherit
