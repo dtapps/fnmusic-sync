@@ -14,5 +14,5 @@ permissions:
 
 jobs:
   cleanup:
-    uses: dtapps/ci-templates/.github/workflows/announcement-cleanup.yml@v1.4.8
+    uses: dtapps/ci-templates/.github/workflows/announcement-cleanup.yml@v1.5.0
     secrets: inherit

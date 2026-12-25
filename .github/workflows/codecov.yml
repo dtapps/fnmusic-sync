@@ -15,5 +15,5 @@ permissions:
 
 jobs:
   codecov:
-    uses: dtapps/ci-templates/.github/workflows/codecov-fnpack.yml@v1.4.9
+    uses: dtapps/ci-templates/.github/workflows/codecov-fnpack.yml@v1.5.0
     secrets: inherit

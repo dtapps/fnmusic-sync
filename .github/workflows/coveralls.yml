@@ -15,5 +15,5 @@ permissions:
 
 jobs:
   coveralls:
-    uses: dtapps/ci-templates/.github/workflows/coveralls-fnpack.yml@v1.4.9
+    uses: dtapps/ci-templates/.github/workflows/coveralls-fnpack.yml@v1.5.0
     secrets: inherit
