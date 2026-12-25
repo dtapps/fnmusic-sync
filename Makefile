@@ -412,9 +412,13 @@ GO_CHECK_SCAN = ./...
 
 # Lint 扫描的目标平台，默认当前平台；CI 通过 LINT_PLATFORMS=... 覆盖为全平台
 LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
+
 # 逗号分隔 -> 空格分隔，由 make 展开后用 shell 默认 IFS 按词展开
 comma := ,
 LINT_PLATFORMS_SP = $(subst $(comma), ,$(LINT_PLATFORMS))
+
+# check-go-build 的并发编译数（1 = 串行，>1 时同时编译多个平台）
+GO_BUILD_JOBS ?= 1
 
 # 判断 <工具> 是否可执行并把二进制路径写入 shell 变量 BIN（用法：$(call CHECK_GO_TOOL,golangci-lint)）：
 # 优先 go tool <工具>，不可用则回退到 PATH 中的 <工具>；都不可用时 BIN 置空并提示跳过。
@@ -453,14 +457,15 @@ endef
 # 运行 Go 构建检查（按 LINT_PLATFORMS 跨平台编译，不保留产物）
 .PHONY: check-go-build
 check-go-build:
-	@echo "[Check] -> 运行 Go 构建检查 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
+	@echo "[Check] -> 运行 Go 构建检查 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS), 并发: $(GO_BUILD_JOBS))..."
 	@out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
-	for os_arch in $(LINT_PLATFORMS_SP); do \
-		os=$${os_arch%%/*}; \
-		arch=$${os_arch#*/}; \
+	printf '%s\n' $(LINT_PLATFORMS_SP) | OUT="$$out" xargs -P $(GO_BUILD_JOBS) -n 1 sh -c ' \
+		os=$${1%%/*}; \
+		arch=$${1#*/}; \
 		echo "  -> $$os 平台 ($$arch)"; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$out/" $(GO_CHECK_SCAN) || exit 1; \
-	done
+		mkdir -p "$$OUT/$$os/$$arch"; \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$OUT/$$os/$$arch/" $(GO_CHECK_SCAN) \
+	' _ || exit 1
 
 # 运行 Go lint 扫描
 # 已移除 check-go-vet：go vet 由 golangci-lint 的 govet 覆盖，
