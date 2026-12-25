@@ -217,10 +217,14 @@ GORELEASER_UPX_LEVEL = $(if $(filter auto,$(GORELEASER_UPX_COMPRESS)),$(GORELEAS
 #   例：make goreleaser-release FPK_EXTRA_ENV="FNPACK_REQUIRE_SIGN=1 CHANGELOG='fix: xxx'"
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
 # FPK_ARCHS              传给 package-fpk.sh 的架构；留空=amd64 arm64，可设 "amd64"。
+#                        单架构快捷目标会自动设为对应架构；用默认目标配单架构配置时须手动同步。
+# GORELEASER_CONFIG      所用 GoReleaser 配置：默认双架构 .goreleaser.yaml；按架构拆分 CI 时
+#                        传 .goreleaser-amd64.yaml / .goreleaser-arm64.yaml，或直接用下面的单架构快捷目标。
 GORELEASER_EXTRA_ENV ?=
 FPK_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=
 FPK_ARCHS ?=
+GORELEASER_CONFIG ?= .goreleaser.yaml
 
 # 应用名与 fpk 产物前缀：包内二进制名 / build id 用 APP_NAME（fnmusic-sync），
 # 产物文件名前缀用 FPK_ARTIFACT_PREFIX（FnMusicSync，与客户端 updater 拼的下载名一致）。
@@ -303,17 +307,35 @@ goreleaser-check:
 
 # 快照构建（无需 tag）：产物在 dist/。本地非 CI 只编当前平台（goreleaser build）。
 # UPX 等级按 spec §8.2：snapshot 目标取 1（target 变量实现，显式 COMPRESS 值优先）。
-.PHONY: goreleaser-snapshot
+.PHONY: goreleaser-snapshot goreleaser-release \
+        goreleaser-snapshot-amd64 goreleaser-release-amd64 \
+        goreleaser-snapshot-arm64 goreleaser-release-arm64
 goreleaser-snapshot: GORELEASER_UPX_AUTO_LEVEL = 1
 goreleaser-snapshot:
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser $(GORELEASER_SNAPSHOT_CMD) --clean --parallelism $(GORELEASER_PARALLELISM) $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser $(GORELEASER_SNAPSHOT_CMD) --clean --parallelism $(GORELEASER_PARALLELISM) --config $(GORELEASER_CONFIG) $(GORELEASER_EXTRA_ARGS)
 	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) $(FPK_EXTRA_ENV) APP_NAME='$(APP_NAME)' FPK_ARTIFACT_PREFIX='$(FPK_ARTIFACT_PREFIX)' sh scripts/goreleaser/package-fpk.sh $(FPK_ARCHS)
 
 # 发布构建（CI 需传 VERSION 或 GORELEASER_CURRENT_TAG）：产物在 dist/。
-.PHONY: goreleaser-release
 goreleaser-release:
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=$(GORELEASER_SKIP) --parallelism $(GORELEASER_PARALLELISM) $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=$(GORELEASER_SKIP) --parallelism $(GORELEASER_PARALLELISM) --config $(GORELEASER_CONFIG) $(GORELEASER_EXTRA_ARGS)
 	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) $(FPK_EXTRA_ENV) APP_NAME='$(APP_NAME)' FPK_ARTIFACT_PREFIX='$(FPK_ARTIFACT_PREFIX)' sh scripts/goreleaser/package-fpk.sh $(FPK_ARCHS)
+
+# 单架构快捷目标：只构建并打包对应架构，FPK_ARCHS 同步限定，SHA256SUMS 只覆盖该架构产物（spec §2.5）。
+goreleaser-snapshot-amd64: GORELEASER_CONFIG = .goreleaser-amd64.yaml
+goreleaser-snapshot-amd64: FPK_ARCHS = amd64
+goreleaser-snapshot-amd64: goreleaser-snapshot
+
+goreleaser-release-amd64: GORELEASER_CONFIG = .goreleaser-amd64.yaml
+goreleaser-release-amd64: FPK_ARCHS = amd64
+goreleaser-release-amd64: goreleaser-release
+
+goreleaser-snapshot-arm64: GORELEASER_CONFIG = .goreleaser-arm64.yaml
+goreleaser-snapshot-arm64: FPK_ARCHS = arm64
+goreleaser-snapshot-arm64: goreleaser-snapshot
+
+goreleaser-release-arm64: GORELEASER_CONFIG = .goreleaser-arm64.yaml
+goreleaser-release-arm64: FPK_ARCHS = arm64
+goreleaser-release-arm64: goreleaser-release
 
 #####################
 ## 格式化 相关

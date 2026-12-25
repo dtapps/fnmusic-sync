@@ -1,18 +1,5 @@
-# 覆盖率上报到 Coveralls（独立工作流）
-#
-# 为什么独立：
-#   - 与 Codecov 解耦：Coveralls 侧故障 / token 失效不会拖垮 Codecov 上传与测试 job；
-#   - 凭证隔离：只用内置 GITHUB_TOKEN + COVERALLS_REPO_TOKEN，不扩散到 Codecov 流程；
-#   - Codecov 那条（.github/workflows/codecov.yml）已经跑通，不动它。
-#
-# 参考：
-#   https://github.com/coverallsapp/github-action
-#
-# https://github.com/actions/runner-images
-# https://github.com/actions/checkout
-# https://github.com/actions/cache
-# https://github.com/coverallsapp/github-action
-# https://github.com/dtapps/golang
+# 覆盖率上报到 Coveralls
+# https://github.com/dtapps/ci-templates
 name: Coveralls
 
 on:
@@ -22,100 +9,11 @@ on:
     branches: ['**']
 
 permissions:
-  contents: read
+  contents: read # 检出调用方代码与模板仓库自身所需
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
-  actions: read # 去重 Action 需查询历史 workflow run / job
-
-# 并发策略：同一提交的多次触发串行排队，绝不取消「正在运行」的旧运行。
-# group 用 PR 头提交（push 与 pull_request 对它取值一致），确保同一提交的两个事件
-# 进入同一组；不能用 github.ref（分支）或 github.sha（PR 下为临时合并提交）。
-# cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
-# queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
-# 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
-# 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
-concurrency:
-  group: coveralls-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
-  queue: max
+  actions: read # 去重 Action 查询历史 run / job 所需
 
 jobs:
-  # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
-  # 轻量去重检查 Job：只查询历史成功记录，不做 checkout、不编译。
-  # 命中同提交同 Job 的历史成功 run 时输出 skip=true，让下方 coverage Job 整体跳过。
-  ci_dedup_check:
-    name: 检查去重
-    runs-on: ubuntu-26.04
-    outputs:
-      skip: ${{ steps.dedup.outputs.skip }}
-      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
-    steps:
-      - name: 检查 CI 去重
-        id: dedup
-        uses: dtapps/ci-dedup-action@v1.0.2
-        with:
-          workflow_file: coveralls.yml
-          # 与下方 coverage Job 名一致（Job 未显式命名时按 job id 匹配）
-          job_name: coverage
-
-  coverage:
-    needs: ci_dedup_check
-    if: needs.ci_dedup_check.outputs.skip != 'true'
-    runs-on: ubuntu-26.04
-    # 统一使用预构建的 CI 基础镜像（含 Go/Node/pnpm + 全部 Go 工具链）
-    container:
-      image: ghcr.io/dtapps/golang/fnpack:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
-        GOTOOLCHAIN: auto
-    env:
-      COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v7
-
-      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
-      - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.4.4
-        with:
-          with: fpk
-
-      # 工作流缓存规范（workflow-cache-spec）1.3.6
-      - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.4.4
-
-      - name: 安装全部 Go 依赖
-        shell: bash
-        run: make deps-go
-
-      - name: 安装全部前端依赖
-        shell: bash
-        run: make deps-node
-
-      - name: 生成 Go 测试覆盖率（Cobertura）
-        shell: bash
-        run: make cover-go-cobertura
-
-      - name: 上传 Go 覆盖率到 Coveralls
-        continue-on-error: true
-        uses: coverallsapp/github-action@v2
-        with:
-          # renovate: datasource=github-tags depName=coverage-reporter packageName=coverallsapp/coverage-reporter versioning=semver
-          coverage-reporter-version: 'v0.6.22'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          file: coverage.xml
-          format: cobertura
-          flag-name: go
-
-      - name: 生成前端测试覆盖率
-        shell: bash
-        run: make cover-node # 产出 cmd/frontend/coverage/lcov.info
-
-      - name: 上传前端覆盖率到 Coveralls
-        continue-on-error: true
-        uses: coverallsapp/github-action@v2
-        with:
-          # renovate: datasource=github-tags depName=coverage-reporter packageName=coverallsapp/coverage-reporter versioning=semver
-          coverage-reporter-version: 'v0.6.22'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path-to-lcov: ./cmd/frontend/coverage/lcov.info
-          flag-name: node
+  coveralls:
+    uses: dtapps/ci-templates/.github/workflows/coveralls-fnpack.yml@v1.4.9
+    secrets: inherit

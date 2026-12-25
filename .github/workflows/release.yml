@@ -163,9 +163,21 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   # 构建 + 打包 Linux 产物（deb/fpk）
+  # GoReleaser 按架构分别编译 Linux amd64/arm64，deb 与 fpk 在各自矩阵 Job 产出（spec §2.5）。
   build:
     needs: [version-gate, prepare]
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-26.04-arm
+            goos: linux
+            goarch: arm64
+    name: build (${{ matrix.goarch }})
+    runs-on: ${{ matrix.os }}
     # 直接使用统一共享的 CI 镜像（含 Go/Node/pnpm + GTK/WebKit + 全部 Go 工具链），
     # 由 dtapps 统一维护并推送到 GHCR，无需本仓库自行构建（原 ci-image.yml 已删除）。
     container:
@@ -201,6 +213,7 @@ jobs:
         shell: bash
         run: make deps-node
 
+      # 单架构目标只产出本架构 deb/fpk 与对应 SHA256SUMS（FPK_ARCHS 由快捷目标同步限定）。
       # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
       # version_base / version_pkg / channel 在下方校验与元数据步骤里消费。
       - name: 打包 Linux 产物（deb/fpk）
@@ -220,16 +233,21 @@ jobs:
           # fpk 降权开关（构建时注入 buildinfo.DropPrivileges）：仅 true 启用降权，false 保持 root 以保留在线升级能力。
           DROP_PRIVILEGES: ${{ inputs.drop_privileges || 'false' }}
         run: |
-          make goreleaser-release
+          make goreleaser-release-${{ matrix.goarch }}
+
+      # 改名避免两个矩阵分支的 SHA256SUMS 在下载合并时互相覆盖。
+      - name: 重命名校验文件
+        shell: bash
+        run: mv dist/SHA256SUMS "dist/SHA256SUMS.${{ matrix.goarch }}"
 
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
-          name: fnmusic-sync-release
+          name: fnmusic-sync-release-${{ matrix.goarch }}
           path: |
             dist/*.deb
             dist/*.fpk
-            dist/SHA256SUMS
+            dist/SHA256SUMS.*
           if-no-files-found: error
           retention-days: 1
 
@@ -258,8 +276,17 @@ jobs:
       - name: 下载所有产物
         uses: actions/download-artifact@v8
         with:
-          name: fnmusic-sync-release
+          pattern: fnmusic-sync-release-*
+          merge-multiple: true
           path: release
+
+      # 每份单架构配置的 SHA256SUMS 只覆盖本架构产物，合并成全量清单。
+      - name: 合并 SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat release/SHA256SUMS.* | LC_ALL=C sort > release/SHA256SUMS
+          rm -f release/SHA256SUMS.*
 
       - name: 生成 Release 正文
         id: changelog

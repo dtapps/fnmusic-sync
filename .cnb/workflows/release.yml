@@ -1,6 +1,12 @@
-# 发布流水线：版本门禁与发布主体各定义一份。
-# 定时、页面手动与 API 三个入口都并行拉起这两条 pipeline；发布主体先 await 门禁，
+# 发布流水线：版本门禁、amd64/arm64 发布主体与发版公告各定义一份。
+# 定时、页面手动与 API 三个入口都并行拉起这四条 pipeline；两条发布主体各自 await 门禁，
 # 门禁的 parse + validate 成功后才继续构建、打包与发布。
+#
+# 同一事件下发多条并发 pipeline：版本门禁先解析版本号并校验 tag，成功后用
+# cnb:resolve 通知；amd64 / arm64 两条发布流水线各自在对应架构的原生 Runner 上
+# 用 goreleaser-release-amd64 / goreleaser-release-arm64 构建本架构产物（deb/fpk），
+# amd64 侧创建 Release 并上传本架构附件与 SHA256SUMS.amd64，arm64 侧等待
+# Release 创建后上传本架构附件与 SHA256SUMS.arm64。await-resolve 只能写在 stages 里。
 .version_gate: &version_gate
   name: 版本门禁
   runner:
@@ -53,10 +59,8 @@
           version_base: ${VERSION_BASE}
           version_pkg: ${VERSION_PKG}
 
-.trigger_release: &trigger_release
-  name: 发布
-  runner:
-    tags: cnb:arch:amd64 # 指定 Runner 必须有这个标签
+# 单架构发布流水线模板：GOARCH 由具体流水线注入，amd64 / arm64 的差异用 stage 级 if 表达。
+.trigger_release_arch: &trigger_release_arch
   docker:
     image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
     # 工作流缓存规范（workflow-cache-spec）1.3.6
@@ -107,8 +111,9 @@
     - name: 安装全部前端依赖
       script: make deps-node
 
+    # GoReleaser 单架构目标只产出本架构的 deb/fpk，以及只覆盖本架构产物的 SHA256SUMS。
     # tag 传给 make，Makefile 自己派生 RawVersion / PkgVersion（见 GORELEASER_ENV）。
-    # VERSION_BASE / VERSION_PKG / VERSION_CHANNEL 在下方校验 stage 里消费。
+    # VERSION_BASE / VERSION_PKG / VERSION_CHANNEL 在门禁导出里供下游消费。
     - name: 打包 Linux 产物（deb/fpk）
       env:
         VERSION: ${INTERIOR_TAG}
@@ -124,9 +129,16 @@
         # fpk 降权开关（构建时注入 buildinfo.DropPrivileges）：仅 true 启用降权，
         # 其余（含未传 / 定时触发的空值）由 Makefile 归一化为 false，保持 root 以保留在线升级能力。
         DROP_PRIVILEGES: ${drop_privileges}
-      script: make goreleaser-release CNB_TOKEN="${UPDATE_TOKEN}"
+      script: make goreleaser-release-${GOARCH} CNB_TOKEN="${UPDATE_TOKEN}"
 
+    # 改名避免 amd64 / arm64 两条流水线的 SHA256SUMS 互相覆盖。
+    - name: 重命名校验文件
+      script: mv dist/SHA256SUMS "dist/SHA256SUMS.${GOARCH}"
+
+    # 仅 amd64 侧创建 Release 并生成正文；正文下载表只扫描本流水线 dist 下的 amd64 产物
+    #（CNB 无跨流水线传文件能力）。
     - name: 生成 Release 正文
+      if: '[ "${GOARCH}" = "amd64" ]'
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       settings:
         mode: release
@@ -138,7 +150,8 @@
         fetch_tags: true
         fetch_history: true
 
-    # 发布 Release 拆成正式版 / 预发布两个内置任务，按版本门禁导出的 PRE_RELEASE 分流。
+    # 发布 Release 拆成正式版 / 预发布两个内置任务，按版本门禁导出的 PRE_RELEASE 分流，
+    # 且只在 amd64 侧执行（Release 只建一次）。
     # 参数语义见官方文档：https://docs.cnb.cool/zh/build/internal-steps/git/release.md
     #
     # 三条硬规则（对照文档）：
@@ -154,7 +167,7 @@
     # 用驼峰产品名而不是仓库 slug：Release 列表里「FnMusicSync v0.1.32」比
     # 「fnmusic-sync v0.1.32」更像一次发布，也更容易被用户认成产品名。
     - name: 发布 Release（正式版）
-      if: '[ "${PRE_RELEASE}" = "false" ]'
+      if: '[ "${GOARCH}" = "amd64" ] && [ "${PRE_RELEASE}" = "false" ]'
       type: git:release
       options:
         overlying: false
@@ -167,7 +180,7 @@
     # 标题直接用 version_type + channel，不再硬编码「预发布」：
     # 未来新增渠道或调整文案时只改插件口径，流水线不会和版本号打架。
     - name: 发布 Release（预发布）
-      if: '[ "${PRE_RELEASE}" = "true" ]'
+      if: '[ "${GOARCH}" = "amd64" ] && [ "${PRE_RELEASE}" = "true" ]'
       type: git:release
       options:
         overlying: false
@@ -177,6 +190,19 @@
         preRelease: true
         latest: false
 
+    # amd64 创建完 Release 后通知 arm64 可以上传附件。
+    - name: 通知 Release 已创建
+      if: '[ "${GOARCH}" = "amd64" ]'
+      type: cnb:resolve
+      options:
+        key: fnmusic-sync-release-created
+
+    - name: 等待 Release 创建
+      if: '[ "${GOARCH}" = "arm64" ]'
+      type: cnb:await
+      options:
+        key: fnmusic-sync-release-created
+
     # https://docs.cnb.cool/zh/plugin/public/cnbcool/attachments.html
     - name: 上传 Release 附件
       image: cnbcool/attachments:latest
@@ -184,18 +210,48 @@
         type: UPLOAD
         tag: ${INTERIOR_TAG}
         attachments:
-          - 'dist/*.deb'
-          - 'dist/*.fpk'
-          - 'dist/SHA256SUMS'
+          - 'dist/FnMusicSync-*-linux-${GOARCH}.*'
+          - 'dist/SHA256SUMS.${GOARCH}'
       exports:
         FILES: FILES
 
     - name: 输出 Release 附件
       script: echo $FILES
 
-    # 发布成功后，用本插件把更新内容发布成「发版公告」Issue。
-    #
-    # 公告正文复用 release-changelog 的 issue 模式：发布信息 + 变更内容。
+    # 记录该架构的 Release 发布结果，供「发布发版公告」pipeline 配对等待。
+    - name: 记录 Release 发布结果
+      type: cnb:resolve
+      options:
+        key: fnmusic-sync-release-published-${GOARCH}
+
+# 发布成功后，用本插件把更新内容发布成「发版公告」Issue。
+# 两个架构的附件都上传完成后才生成正文，避免公告先于附件就绪。
+# 公告正文复用 release-changelog 的 issue 模式：发布信息 + 变更内容。
+.trigger_announce: &trigger_announce
+  name: 发布发版公告
+  runner:
+    tags: cnb:arch:amd64 # 指定 Runner 必须有这个标签
+  stages:
+    - name: 等待版本门禁
+      type: cnb:await
+      options:
+        key: fnmusic-sync-release-version-gate
+      exports:
+        tag: INTERIOR_TAG
+        version: INTERIOR_VERSION
+        prerelease: PRE_RELEASE
+        version_type: VERSION_TYPE
+        channel: VERSION_CHANNEL
+        version_base: VERSION_BASE
+        version_pkg: VERSION_PKG
+    - name: 等待 Release 发布（amd64）
+      type: cnb:await
+      options:
+        key: fnmusic-sync-release-published-amd64
+    - name: 等待 Release 发布（arm64）
+      type: cnb:await
+      options:
+        key: fnmusic-sync-release-published-arm64
     - name: 生成发版公告正文
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
       allowFailure: true
@@ -235,12 +291,44 @@ main:
   # 每天北京时间 00:00（Asia/Shanghai）构建 nightly 预发布。
   'crontab: 0 0 * * *':
     - *version_gate
-    - *trigger_release
+    - !!merge <<: *trigger_release_arch
+      name: 发布（amd64）
+      runner:
+        tags: cnb:arch:amd64
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: amd64
+    - !!merge <<: *trigger_release_arch
+      name: 发布（arm64）
+      runner:
+        tags: cnb:arch:arm64:v8
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: arm64
+    - *trigger_announce
 
   # 手动触发：通过页面自定义按钮执行（预发布看版本号后缀）。
   web_trigger_release:
     - *version_gate
-    - *trigger_release
+    - !!merge <<: *trigger_release_arch
+      name: 发布（amd64）
+      runner:
+        tags: cnb:arch:amd64
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: amd64
+    - !!merge <<: *trigger_release_arch
+      name: 发布（arm64）
+      runner:
+        tags: cnb:arch:arm64:v8
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: arm64
+    - *trigger_announce
 
   # API 触发：调用 CNB Open API，以 event=api_trigger_release 触发，
   # 通过请求体 env 传 version（如 v1.2.3 / v1.2.3-rc.1 / v1.2.3-nightly.20260101）；
@@ -248,4 +336,20 @@ main:
   # 预发布标记一律由版本号后缀推导，不再接受 pre_release 输入。
   api_trigger_release:
     - *version_gate
-    - *trigger_release
+    - !!merge <<: *trigger_release_arch
+      name: 发布（amd64）
+      runner:
+        tags: cnb:arch:amd64
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: amd64
+    - !!merge <<: *trigger_release_arch
+      name: 发布（arm64）
+      runner:
+        tags: cnb:arch:arm64:v8
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+        GOARCH: arm64
+    - *trigger_announce

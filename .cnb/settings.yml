@@ -5,25 +5,3 @@ issue:
 reaction:
   bug:
     image: .cnb/hi.gif
-
-npc:
-  imports:
-    list:
-      - dtapp/npc
-      - npc/codewiki
-      - npc/code-security
-      - npc/CodeBuddy
-      - npc/hok
-      - npc/pai
-      - npc/docker
-      - npc/open-code
-      - npc/bgm
-      - npc/video
-      - cnb/feedback
-      - v5.0/npc
-      - 2it/npc
-      - S.o/go
-      - huashu-2026/hua-xiao-ma
-      - i.o/npc
-      - i.o/s
-      - i.o/x

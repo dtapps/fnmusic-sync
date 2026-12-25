@@ -1,0 +1,152 @@
+# GoReleaser 配置：仅 linux/arm64，按架构拆分 CI 时的发布入口。
+# GoReleaser 打包规范（仅 Linux，含 fpk）（goreleaser-packaging-spec-linux-only-with-fpk）1.4.6
+#
+# 本次发布平台集合 P = {linux/arm64}，包格式集合：deb / fpk（不产出归档 / rpm / apk / pkg.tar.zst）。
+# 调用：make goreleaser-release-arm64（或 --config .goreleaser-arm64.yaml）；
+# 快捷目标同时把 FPK_ARCHS 设为 arm64；SHA256SUMS 只覆盖本配置实际产出的 arm64 产物。
+#
+# 产物（dist/），仅 2 个包 + SHA256SUMS：
+#   <pkgversion> = LINUX_DEB_VERSION / LINUX_FPK_VERSION
+#                  （Makefile 给出：rc/beta/alpha/nightly 一律把 - 换成 .，见 spec §3.3）
+#
+#   FnMusicSync-<pkgversion>-linux-arm64.deb  主程序 deb（nfpms）
+#   FnMusicSync-<pkgversion>-linux-arm64.fpk  主程序 fpk（fnpack 成品，package-fpk.sh）
+#   SHA256SUMS                                覆盖上面 2 个包
+#
+# 升级只走这两个包：deb 由 self-upgrade 下载后 dpkg -i，fpk 由 Web UI 交给
+# appcenter-cli install-local。客户端用最新 tag 现拼文件名下载
+# （updater.ArtifactName / PkgVersionFromTag），口径必须与这里完全一致，否则 404。
+version: 2
+
+project_name: fnmusic-sync
+
+# 本仓库的 tag 可能被 git 识别成 refs/tags/...（见 Makefile VERSION 注释），
+# 默认 snapshot 版本会带上斜杠并污染产物文件名，这里固定成干净的 semver。
+snapshot:
+  version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
+
+# 默认文件名是 fnmusic-sync_<version>_checksums.txt，统一成发布约定用的 SHA256SUMS。
+# 只覆盖 deb（GoReleaser 能看到的产物）；fpk 由 package-fpk.sh 打包后追加。
+checksum:
+  name_template: SHA256SUMS
+  ids:
+    - fnmusic-sync-deb
+
+before:
+  hooks:
+    # 构建前端（internal/webui/www）并生成 deb 安装 / 卸载脚本
+    - make goreleaser-prepare
+
+builds:
+  # 传统安装模式（无 build tag）
+  - id: fnmusic-sync
+    main: ./cmd/fnmusic-sync
+    binary: fnmusic-sync
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - arm64
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix
+        .Tag "refs/tags/" }}{{ end }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GitCommit={{ .ShortCommit }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.BuildTime={{ time "2006-01-02 15:04:05 UTC" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.BinaryName=fnmusic-sync'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.RepoSource={{ envOrDefault "REPO_SOURCE" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.CnbToken={{ envOrDefault "CNB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GithubToken={{ envOrDefault "GITHUB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogToken={{ envOrDefault "POSTHOG_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogProjectID={{ envOrDefault "POSTHOG_PROJECT_ID" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.DropPrivileges={{ envOrDefault "DROP_PRIVILEGES" "false" }}'
+
+  # fnOS 安装包模式（fpk）：带前端 Web UI
+  - id: fnmusic-sync-fpk
+    main: ./cmd/fnmusic-sync
+    binary: fnmusic-sync-fpk
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - arm64
+    tags:
+      - fpk
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix
+        .Tag "refs/tags/" }}{{ end }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GitCommit={{ .ShortCommit }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.BuildTime={{ time "2006-01-02 15:04:05 UTC" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.BinaryName=fnmusic-sync'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.RepoSource={{ envOrDefault "REPO_SOURCE" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.CnbToken={{ envOrDefault "CNB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.GithubToken={{ envOrDefault "GITHUB_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogToken={{ envOrDefault "POSTHOG_TOKEN" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.PosthogProjectID={{ envOrDefault "POSTHOG_PROJECT_ID" "" }}'
+      - -X 'cnb.cool/dtapp/fnmusic-sync/internal/buildinfo.DropPrivileges={{ envOrDefault "DROP_PRIVILEGES" "false" }}'
+
+# UPX 默认关闭（linux），开启用 make goreleaser-release-arm64 GORELEASER_UPX_LINUX_ENABLED=true。
+# 本模板只构建 Linux arm64；darwin / windows 不在本模板范围内。
+upx:
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "default") }}'
+    goos: [linux]
+    goarch: [arm64]
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "1") }}'
+    goos: [linux]
+    goarch: [arm64]
+    compress: '1'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "9") }}'
+    goos: [linux]
+    goarch: [arm64]
+    compress: '9'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "best") }}'
+    goos: [linux]
+    goarch: [arm64]
+    compress: best
+
+nfpms:
+  - id: fnmusic-sync-deb
+    package_name: fnmusic-sync
+    # 命名：<APP>-<DebVersion>-linux-<arch>（goreleaser-packaging-spec §4.1）。
+    # 版本串只从 Makefile 注入的环境变量取（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
+    # deb 包内控制字段的 ~ 由 nfpm 从 .Version 自己转（0.1.32-rc.1 → 0.1.32~rc.1-1）。
+    file_name_template: 'FnMusicSync-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
+    ids:
+      - fnmusic-sync
+    vendor: dtapp
+    homepage: https://cnb.cool/dtapp/fnmusic-sync
+    maintainer: liguangchun <13553695467@139.com>
+    description: |
+      fnOS 飞牛音乐 Last.fm / ListenBrainz 自动 scrobble 透明代理。
+      接管 trim-music 的 unix socket，解析播放事件并推送到 Last.fm 与 ListenBrainz。
+    license: MIT
+    section: default
+    priority: optional
+    # nfpm 会把 semver 预发布拆出来并用 ~ 拼接（0.1.32-rc.1 -> 0.1.32~rc.1-1），
+    # 与 Makefile 的 DEB_VERSION 同口径；release 固定为 1。
+    release: '1'
+    formats:
+      - deb
+    bindir: /usr/bin
+    scripts:
+      postinstall: scripts/postinstall.sh
+      preremove: scripts/preremove.sh
+    deb:
+      compression: xz
+
+# fpk 需要 fnpack，GoReleaser 没有对应的打包器；
+# 由 make goreleaser-snapshot-arm64 / goreleaser-release-arm64 在构建结束后调用
+# scripts/goreleaser/package-fpk.sh（FPK_ARCHS=arm64）生成（直接执行 goreleaser 不会产出 fpk）。
+
+# 发布仍由流水线负责，这里只产出 dist/ 下的构建产物
+release:
+  disable: true

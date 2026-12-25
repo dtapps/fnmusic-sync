@@ -1,16 +1,5 @@
-# 覆盖率上报到 Codecov（GitHub 侧，与 CNB 的 testing:coverage 门禁相互独立）
-# 职责分离：
-#   - CNB 流水线（.cnb/workflows/push-coverage.yml、pull-coverage.yml）负责硬性红线
-#     门禁（lines / diffLines），阻断低覆盖率合并；
-#   - 本工作流负责把覆盖率上传到 Codecov（PR 评论 + 徽章 + patch 状态）。
-# 因覆盖率产物需在 GitHub Actions 环境内生成，这里自行跑一遍测试（与 CNB 重复，
-# 但各自独立，互不依赖）。配置见 .github/codecov.yml。
-#
-# https://github.com/actions/runner-images
-# https://github.com/actions/checkout
-# https://github.com/actions/cache
-# https://github.com/codecov/codecov-action
-# https://github.com/dtapps/golang
+# 覆盖率上报到 Codecov
+# https://github.com/dtapps/ci-templates
 name: Codecov
 
 on:
@@ -20,121 +9,11 @@ on:
     branches: ['**']
 
 permissions:
-  contents: read
+  contents: read # 检出调用方代码与模板仓库自身所需
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
-  actions: read # 去重 Action 需查询历史 workflow run / job
-
-# 并发策略：同一提交的多次触发串行排队，绝不取消「正在运行」的旧运行。
-# group 用 PR 头提交（push 与 pull_request 对它取值一致），确保同一提交的两个事件
-# 进入同一组；不能用 github.ref（分支）或 github.sha（PR 下为临时合并提交）。
-# cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
-# queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
-# 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
-# 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
-concurrency:
-  group: codecov-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
-  queue: max
+  actions: read # 去重 Action 查询历史 run / job 所需
 
 jobs:
-  # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
-  # 轻量去重检查 Job：只查询历史成功记录，不做 checkout、不编译。
-  # 命中同提交同 Job 的历史成功 run 时输出 skip=true，让下方 coverage Job 整体跳过。
-  ci_dedup_check:
-    name: 检查去重
-    runs-on: ubuntu-26.04
-    outputs:
-      skip: ${{ steps.dedup.outputs.skip }}
-      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
-    steps:
-      - name: 检查 CI 去重
-        id: dedup
-        uses: dtapps/ci-dedup-action@v1.0.2
-        with:
-          workflow_file: codecov.yml
-          # 与下方 coverage Job 名一致（Job 未显式命名时按 job id 匹配）
-          job_name: coverage
-
-  coverage:
-    needs: ci_dedup_check
-    if: needs.ci_dedup_check.outputs.skip != 'true'
-    runs-on: ubuntu-26.04
-    # 统一使用预构建的 CI 基础镜像（含 Go/Node/pnpm + 全部 Go 工具链）
-    container:
-      image: ghcr.io/dtapps/golang/fnpack:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
-        GOTOOLCHAIN: auto
-    env:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v7
-
-      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
-      - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.4.4
-        with:
-          with: fpk
-
-      # 工作流缓存规范（workflow-cache-spec）1.3.6
-      - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.4.4
-
-      - name: 安装全部 Go 依赖
-        shell: bash
-        run: make deps-go
-
-      - name: 安装全部前端依赖
-        shell: bash
-        run: make deps-node
-
-      - name: 生成 Go 测试覆盖率与测试报告
-        shell: bash
-        run: make junit-go # 产出 coverage.out + go-test-report.xml
-
-      - name: 生成前端测试覆盖率
-        shell: bash
-        run: make cover-node # 产出 cmd/frontend/coverage/lcov.info
-
-      - name: 生成前端测试报告
-        shell: bash
-        run: make junit-node # 产出 cmd/frontend/coverage/junit.xml
-
-      - name: 上传 Go 覆盖率到 Codecov
-        continue-on-error: true
-        uses: codecov/codecov-action@v7
-        with:
-          # renovate: datasource=github-tags depName=codecov-cli packageName=codecov/codecov-cli versioning=semver
-          version: 'v11.4.0'
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.out
-          flags: go
-          fail_ci_if_error: false
-
-      - name: 上传前端覆盖率到 Codecov
-        continue-on-error: true
-        uses: codecov/codecov-action@v7
-        with:
-          # renovate: datasource=github-tags depName=codecov-cli packageName=codecov/codecov-cli versioning=semver
-          version: 'v11.4.0'
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./cmd/frontend/coverage/lcov.info
-          flags: node
-          fail_ci_if_error: false
-
-      - name: 构建前端
-        shell: bash
-        run: make build-frontend
-
-      - name: 上传测试结果到 Codecov
-        continue-on-error: true
-        uses: codecov/codecov-action@v7
-        with:
-          # renovate: datasource=github-tags depName=codecov-cli packageName=codecov/codecov-cli versioning=semver
-          version: 'v11.4.0'
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./go-test-report.xml,./cmd/frontend/coverage/junit.xml
-          report_type: test_results
-          disable_search: true
-          fail_ci_if_error: false
+  codecov:
+    uses: dtapps/ci-templates/.github/workflows/codecov-fnpack.yml@v1.4.9
+    secrets: inherit
