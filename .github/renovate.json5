@@ -1,128 +1,175 @@
 {
-  // 模板：Renovate 配置规范（renovate-config-spec）1.4.3
-  $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  // 定位：由 Mend 官方托管的 Renovate GitHub App 运行，与 Dependabot 同时生效。
-  // 仓库内无 renovate workflow，也不依赖 RENOVATE_TOKEN；徽章由 App 默认开启。
-  // 范围：Go 后端 + cmd/frontend pnpm + GitHub Actions；本仓库无 Dockerfile。
-  extends: ["config:recommended"],
-  // 由 Renovate 官方 App 触发运行，不限制时段。
-  timezone: "Asia/Shanghai",
-  schedule: ["at any time"],
-  // 依赖集中在 go.mod 与 cmd/frontend，限速避免一次性刷屏。
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+  ],
+  timezone: 'Asia/Shanghai',
+  schedule: [
+    'at any time',
+  ],
   prConcurrentLimit: 5,
   prHourlyLimit: 2,
-  // 与仓库提交风格保持一致（见 docs/contributing.md）：build(deps): bump xxx。
-  // config:recommended 默认开启语义化提交，这里显式关闭并覆盖前缀。
-  semanticCommits: "disabled",
-  commitMessagePrefix: "build(deps):",
-  commitMessageAction: "bump",
-  // major 单独 PR 便于人工评估破坏性变更；minor/patch 按包合并（默认行为，显式声明）。
+  semanticCommits: 'disabled',
+  commitMessagePrefix: 'build(deps):',
+  commitMessageAction: 'bump',
   separateMajorMinor: true,
   separateMinorPatch: false,
-  // 新版本发布等待时间与 dependabot.yml 的 cooldown 逐生态保持一致：
-  // gomod / github-actions 为 0 天（不等待，用默认值），npm 为 1 天（见下方 npm packageRule）。
-  // 集中查看待处理更新；只扫描项目实际使用的四类依赖（Go / 前端 / GitHub Actions / 自定义 Action 版本）。
-  // 本仓库无 Dockerfile（CI 镜像由独立项目构建，见 docs/ci-image.md），不启用 dockerfile。
-  dependencyDashboard: true,
-  // 自动创建 PR，与 Dependabot 同时生效（不再等待 Dashboard 人工勾选）。
+  dependencyDashboard: {
+    enabled: true,
+    title: '依赖更新面板（Renovate）',
+    header: 'Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。',
+    footer: 'Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。',
+  },
   dependencyDashboardApproval: false,
-  dependencyDashboardTitle: "依赖更新面板（Renovate）",
-  dependencyDashboardHeader: "Dependabot 与 Renovate 同时生效；本面板集中查看 Renovate 待处理的依赖更新。",
-  dependencyDashboardFooter: "Renovate 会在满足与 dependabot.yml 相同的冷却时间后自动创建 PR。",
-  // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
-  // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
-  labels: ["dependencies", "renovate"],
-  enabledManagers: ["gomod", "npm", "github-actions", "custom.regex"],
-  // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
+  labels: [
+    'dependencies',
+    'renovate',
+  ],
+  enabledManagers: [
+    'gomod',
+    'npm',
+    'github-actions',
+    'custom.regex',
+  ],
   customManagers: [
     {
-      customType: "regex",
-      managerFilePatterns: ["/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^\\.github\\/workflows\\/.+\\.ya?ml$/',
+      ],
       matchStrings: [
-        // RE2 不支持前后断言；^ / $ 只匹配整个文件首尾，不要用行首锚点
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?",
+        '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*[\'"]?(?<currentValue>[^\'"\\s]+)[\'"]?',
       ],
     },
   ],
-  // 依赖更新必须人工确认后再合并；CI 门禁与覆盖率口径见 docs/contributing.md。
   automerge: false,
   packageRules: [
-    // ---------- Go ----------
     {
-      matchManagers: ["gomod"],
-      postUpdateOptions: ["gomodTidy"],
-      addLabels: ["go"],
-      // 与 dependabot.yml gomod 的 cooldown.default-days: 0 对齐。
-      minimumReleaseAge: "0 days",
-    },
-    {
-      matchManagers: ["gomod"],
-      matchUpdateTypes: ["minor", "patch"],
-      groupName: "Go 依赖（非 major）",
-    },
-    // 家族依赖一起更新：Git 平台 SDK 非 major 更新合并为一个 PR。
-    // 包名是 go.mod 的 module path；go-github/v93 用 ** 覆盖 major 后缀，go-querystring 与其联动升级。
-    {
-      matchManagers: ["gomod"],
-      matchPackageNames: [
-        "github.com/google/go-github/**",
-        "github.com/google/go-querystring",
-        "cnb.cool/cnb/sdk/go-cnb",
+      matchManagers: [
+        'gomod',
       ],
-      matchUpdateTypes: ["minor", "patch"],
-      groupName: "Go Git 平台 SDK（非 major）",
+      postUpdateOptions: [
+        'gomodTidy',
+      ],
+      addLabels: [
+        'go',
+      ],
+      minimumReleaseAge: '0 days',
     },
-    // Go 版本与统一 CI 镜像（dtapps/golang/fnpack）绑定，go.mod 的 go/toolchain 指令需人工评估后修改。
     {
-      matchManagers: ["gomod"],
-      matchDepTypes: ["golang", "toolchain"],
+      matchManagers: [
+        'gomod',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+      ],
+      groupName: 'Go 依赖（非 major）',
+    },
+    {
+      matchManagers: [
+        'gomod',
+      ],
+      matchPackageNames: [
+        'github.com/google/go-github/**',
+        'github.com/google/go-querystring',
+        'cnb.cool/cnb/sdk/go-cnb',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+      ],
+      groupName: 'Go Git 平台 SDK（非 major）',
+    },
+    {
+      matchManagers: [
+        'gomod',
+      ],
+      matchDepTypes: [
+        'golang',
+        'toolchain',
+      ],
       enabled: false,
     },
-    // ---------- 前端（cmd/frontend，pnpm） ----------
     {
-      matchManagers: ["npm"],
-      postUpdateOptions: ["pnpmDedupe"],
-      addLabels: ["frontend"],
-      // 与 dependabot.yml 中 npm 的 cooldown.default-days: 1 保持一致。
-      minimumReleaseAge: "1 day",
+      matchManagers: [
+        'npm',
+      ],
+      postUpdateOptions: [
+        'pnpmDedupe',
+      ],
+      addLabels: [
+        'frontend',
+      ],
+      minimumReleaseAge: '1 day',
     },
     {
-      matchManagers: ["npm"],
-      matchUpdateTypes: ["minor", "patch", "digest"],
-      groupName: "前端依赖（非 major）",
-    },
-    // package.json 的依赖全部位于 devDependencies，与 Dependabot 的 build(deps-dev) 保持一致。
-    {
-      matchManagers: ["npm"],
-      matchDepTypes: ["devDependencies"],
-      commitMessagePrefix: "build(deps-dev):",
-    },
-    // pnpm 版本由统一 CI 镜像提供并通过 make update-deps-pnpm 人工更新，禁用 packageManager 字段的自动升级。
-    {matchManagers: ["npm"], matchDepTypes: ["packageManager"], enabled: false},
-    // ---------- GitHub Actions ----------
-    {
-      matchManagers: ["github-actions"],
-      addLabels: ["github-actions"],
-      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
-      minimumReleaseAge: "0 days",
+      matchManagers: [
+        'npm',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+        'digest',
+      ],
+      groupName: '前端依赖（非 major）',
     },
     {
-      matchManagers: ["github-actions"],
-      matchUpdateTypes: ["minor", "patch", "digest"],
-      groupName: "GitHub Actions（非 major）",
-    },
-    // ---------- 自定义 Action 工具版本（custom.regex） ----------
-    // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
-    {
-      matchManagers: ["custom.regex"],
-      addLabels: ["github-actions"],
-      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
-      minimumReleaseAge: "0 days",
+      matchManagers: [
+        'npm',
+      ],
+      matchDepTypes: [
+        'devDependencies',
+      ],
+      commitMessagePrefix: 'build(deps-dev):',
     },
     {
-      matchManagers: ["custom.regex"],
-      matchUpdateTypes: ["minor", "patch"],
-      groupName: "自定义 Action 工具版本（非 major）",
+      matchManagers: [
+        'npm',
+      ],
+      matchDepTypes: [
+        'packageManager',
+      ],
+      enabled: false,
+    },
+    {
+      matchManagers: [
+        'github-actions',
+      ],
+      addLabels: [
+        'github-actions',
+      ],
+      minimumReleaseAge: '0 days',
+    },
+    {
+      matchManagers: [
+        'github-actions',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+        'digest',
+      ],
+      groupName: 'GitHub Actions（非 major）',
+    },
+    {
+      matchManagers: [
+        'custom.regex',
+      ],
+      addLabels: [
+        'github-actions',
+      ],
+      minimumReleaseAge: '0 days',
+    },
+    {
+      matchManagers: [
+        'custom.regex',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'patch',
+      ],
+      groupName: '自定义 Action 工具版本（非 major）',
     },
   ],
 }
