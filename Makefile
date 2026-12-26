@@ -464,7 +464,7 @@ check-go-build:
 		arch=$${1#*/}; \
 		echo "  -> $$os 平台 ($$arch)"; \
 		mkdir -p "$$OUT/$$os/$$arch"; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$OUT/$$os/$$arch/" $(GO_CHECK_SCAN) \
+		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$OUT/$$os/$$arch/" $(GO_CHECK_SCAN) || exit 255 \
 	' _ || exit 1
 
 # 运行 Go lint 扫描

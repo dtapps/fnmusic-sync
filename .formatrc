@@ -18,6 +18,8 @@ YAML_TARGETS=(
   ".cnb.yml"
   ".golangci.yml"
   ".goreleaser.yaml"
+  "Taskfile.check.yml"
+  "Taskfile.yml"
 )
 YAML_EXCLUDES=(
   "*/node_modules/*"

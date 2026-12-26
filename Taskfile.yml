@@ -1,0 +1,6 @@
+# 任务入口：task check:go / task check:node / task check:all
+version: '3'
+
+includes:
+  check:
+    taskfile: Taskfile.check.yml
