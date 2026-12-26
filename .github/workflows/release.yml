@@ -121,7 +121,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.5.2
+        uses: dtapps/ci-templates@v1.5.5
         with:
           with: fpk
 
@@ -197,13 +197,13 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.5.2
+        uses: dtapps/ci-templates@v1.5.5
         with:
           with: fpk
 
       # 工作流缓存规范（workflow-cache-spec）1.3.6
       - name: 缓存依赖
-        uses: dtapps/ci-templates/actions/cache@v1.5.2
+        uses: dtapps/ci-templates/actions/cache@v1.5.5
 
       - name: 安装全部 Go 依赖
         shell: bash
@@ -269,7 +269,7 @@ jobs:
 
       # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
       - name: 同步 CI 模板脚本
-        uses: dtapps/ci-templates@v1.5.2
+        uses: dtapps/ci-templates@v1.5.5
         with:
           with: fpk
 
@@ -290,7 +290,7 @@ jobs:
 
       - name: 生成 Release 正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.2.5
+        uses: dtapps/release-changelog-action@v1.2.6
         with:
           mode: release
           version: ${{ needs.prepare.outputs.interior_version }}
@@ -341,7 +341,7 @@ jobs:
           fetch-depth: 0
       - name: 生成发版公告正文
         id: changelog
-        uses: dtapps/release-changelog-action@v1.2.5
+        uses: dtapps/release-changelog-action@v1.2.6
         with:
           mode: discussions # 输出模式：`changelog`（仅变更内容）/ `release`（完整 Release 正文）/ `issue`（发布信息 + 变更内容）/ `discussions`（同 `issue`）
           version: ${{ env.VERSION }} # 当前版本，接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`vX.Y.Z-beta.N`、`vX.Y.Z-alpha.N`、`vX.Y.Z-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`；省略 `v` 时自动补齐
