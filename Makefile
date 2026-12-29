@@ -398,173 +398,62 @@ format: format-node format-go format-yaml format-json format-json5 format-sql fo
 ## 检查 / 测试 相关
 #####################
 
-# 统一定义构建命令
-# CGO_ENABLED=0: 禁用 CGO，实现完全静态链接
-# CGO_ENABLED=1: 启用 CGO，实现动态链接
-LINT_ENV = CGO_ENABLED=0
-
-# 定义 Lint 过程中需要激活的 Go Build Tags
-LINT_TAGS = purego
-
-# Go 静态检查扫描范围：排除 scripts/goreleaser（package-*.go 是三个独立 go run 脚本，
-# 同目录都声明 package main，按 ./... 扫描会报 main/repeated 声明）。
-GO_CHECK_SCAN = ./...
-
-# Lint 扫描的目标平台，默认当前平台；CI 通过 LINT_PLATFORMS=... 覆盖为全平台
-LINT_PLATFORMS ?= $(shell go env GOOS)/$(shell go env GOARCH)
-
-# 逗号分隔 -> 空格分隔，由 make 展开后用 shell 默认 IFS 按词展开
-comma := ,
-LINT_PLATFORMS_SP = $(subst $(comma), ,$(LINT_PLATFORMS))
-
-# check-go-build 的并发编译数（1 = 串行，>1 时同时编译多个平台）
 GO_BUILD_JOBS ?= 1
-
-# 判断 <工具> 是否可执行并把二进制路径写入 shell 变量 BIN（用法：$(call CHECK_GO_TOOL,golangci-lint)）：
-# 优先 go tool <工具>，不可用则回退到 PATH 中的 <工具>；都不可用时 BIN 置空并提示跳过。
-define CHECK_GO_TOOL
-BIN=$$(go tool -n $(1) 2>/dev/null); \
-if [ -z "$$BIN" ]; then \
-	BIN=$$(command -v $(1) 2>/dev/null); \
-fi; \
-if [ -z "$$BIN" ]; then \
-	echo "  -> $(1) 不可用，跳过"; \
-fi
-endef
-
-# 校验 $$BIN 指向二进制的 Go 构建版本（用法：$(call CHECK_GO_TOOL_VERSION,golangci-lint)）：
-# 低于 go.mod 要求 / 当前 Go 工具链时 BIN 置空并提示跳过；BIN 为空时不做处理。
-define CHECK_GO_TOOL_VERSION
-if [ -n "$$BIN" ]; then \
-	REQ=$$(awk '$$1=="go"{print $$2; exit}' go.mod); \
-	GO_VER=$$(go version | awk '{print $$3}' | sed 's/^go//'); \
-	BIN_GO=$$(go version "$$BIN" 2>/dev/null | awk '{print $$2}' | sed 's/^go//'); \
-	NEED=$$(printf '%s\n%s\n' "$$REQ" "$$GO_VER" | sort -V | tail -1); \
-	if [ -z "$$BIN_GO" ] || [ "$$(printf '%s\n%s\n' "$$BIN_GO" "$$NEED" | sort -V | head -1)" != "$$NEED" ]; then \
-		echo "  -> $(1) 版本不匹配 (built with go$${BIN_GO:-?}, 需要 go$$NEED)，跳过"; \
-		BIN=""; \
-	fi; \
-fi
-endef
-
-# 运行 Go 静态检查
-# -printf=false 关闭 printf 分析，避免 i18n.T() 作日志 format 时触发错误
-# .PHONY: check-go-vet
-# check-go-vet:
-# 	@echo "[Check] -> 运行 Go vet 静态检查 (Tags: $(LINT_TAGS))..."
-# 	$(LINT_ENV) go vet -tags=$(LINT_TAGS) -printf=false $(GO_CHECK_SCAN)
-
-# 运行 Go 构建检查（按 LINT_PLATFORMS 跨平台编译，不保留产物）
 .PHONY: check-go-build
 check-go-build:
-	@echo "[Check] -> 运行 Go 构建检查 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS), 并发: $(GO_BUILD_JOBS))..."
-	@out=$$(mktemp -d); trap 'rm -rf "$$out"' EXIT; \
-	printf '%s\n' $(LINT_PLATFORMS_SP) | OUT="$$out" xargs -P $(GO_BUILD_JOBS) -n 1 sh -c ' \
-		os=$${1%%/*}; \
-		arch=$${1#*/}; \
-		echo "  -> $$os 平台 ($$arch)"; \
-		mkdir -p "$$OUT/$$os/$$arch"; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch go build -tags=$(LINT_TAGS) -o "$$OUT/$$os/$$arch/" $(GO_CHECK_SCAN) || exit 255 \
-	' _ || exit 1
+	task --concurrency $(GO_BUILD_JOBS) check:go-build
 
-# 运行 Go lint 扫描
-# 已移除 check-go-vet：go vet 由 golangci-lint 的 govet 覆盖，
-# 因此 .golangci.yml 的 linters.enable 必须保留 govet。
 .PHONY: check-go-lint
 check-go-lint:
-	@echo "[Check] -> 运行 Go lint 扫描 (平台: $(LINT_PLATFORMS), Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,golangci-lint); $(call CHECK_GO_TOOL_VERSION,golangci-lint); \
-	if [ -z "$$BIN" ]; then exit 0; fi; \
-	for os_arch in $(LINT_PLATFORMS_SP); do \
-		os=$${os_arch%%/*}; \
-		arch=$${os_arch#*/}; \
-		echo "  -> $$os 平台 ($$arch)"; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" fmt; \
-		$(LINT_ENV) GOOS=$$os GOARCH=$$arch "$$BIN" run --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN); \
-	done
+	task check:go-lint
 
-# 运行 Go fix 问题
 .PHONY: check-go-fix
 check-go-fix:
-	@echo "[Check] -> 运行 Go fix 问题 (Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,golangci-lint); $(call CHECK_GO_TOOL_VERSION,golangci-lint); \
-	if [ -z "$$BIN" ]; then exit 0; fi; \
-	$(LINT_ENV) "$$BIN" run --fix --build-tags $(LINT_TAGS) $(GO_CHECK_SCAN)
+	task check:go-fix
 
-# 运行 Go 单元测试
 .PHONY: check-go-test
 check-go-test:
-	@echo "[Check] -> 运行 Go 单元测试 (Tags: $(LINT_TAGS))..."
-	$(LINT_ENV) go test -tags=$(LINT_TAGS) $(GO_COVER_TEST_FLAGS) $(GO_COVER_SCAN)
+	task check:go-test
 
-# 运行 Go 依赖漏洞检查
 .PHONY: check-go-vuln
 check-go-vuln:
-	@echo "[Check] -> 运行 Go 依赖漏洞检查 (Tags: $(LINT_TAGS))..."
-	@$(call CHECK_GO_TOOL,govulncheck); $(call CHECK_GO_TOOL_VERSION,govulncheck); \
-	if [ -z "$$BIN" ]; then exit 0; fi; \
-	$(LINT_ENV) "$$BIN" -tags=$(LINT_TAGS) -scan=package -show verbose $(GO_CHECK_SCAN)
+	task check:go-vuln
 
-# 检查后端项目
 .PHONY: check-go
-check-go: check-go-build check-go-lint check-go-fix check-go-test check-go-vuln
+check-go: 
+	task check:go
 
-# 「过时依赖」是否严格把关：
-#   1 = 严格（本地默认）：pnpm outdated 发现过时依赖就让 make 失败
-#   0 = 宽松（流水线默认）：只提示，不阻塞流水线
-# 流水线（.github/workflows / .cnb/workflows）都会显式传 CI=true，此时默认走宽松；
-# 需要在流水线里也严格时显式传参：make check STRICT_CHECKS=1
-STRICT_CHECKS ?= $(if $(filter true,$(CI)),0,1)
-
-# 同步前端依赖 (确保环境一致)
 .PHONY: check-node-install
 check-node-install:
-	@echo "[Check] -> 同步前端依赖 (确保环境一致)..."
-	pnpm --dir $(FRONTEND_DIR) install --frozen-lockfile --prefer-offline --registry=$(NPM_REGISTRY)
+	task check:node-install
 
-# 检查前端安全漏洞 (仅高危阻断)
 .PHONY: check-node-audit
 check-node-audit:
-	@echo "[Check] -> 检查前端安全漏洞 (仅高危阻断)..."
-	pnpm --dir $(FRONTEND_DIR) audit --production --audit-level high --registry=$(NPM_REGISTRY)
+	task check:node-audit
 
-# 检查前端过时依赖
 .PHONY: check-node-outdated
 check-node-outdated:
-	# pnpm outdated 只要存在过时依赖就返回 1（连 pnpm 自己这个 devDependency 也算），
-	# 「有新版可用」不该卡住流水线：流水线里降级为提示，本地仍按 STRICT_CHECKS 失败。
-	@echo "[Check] -> 检查前端过时依赖..."
-	@if [ "$(STRICT_CHECKS)" = "1" ]; then \
-		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY); \
-	else \
-		pnpm --dir $(FRONTEND_DIR) outdated --registry=$(NPM_REGISTRY) || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"; \
-	fi
+	task check:node-outdated
 
-# 运行前端 lint（TypeScript 类型检查 + oxlint）
 .PHONY: check-node-lint
 check-node-lint:
-	@echo "[Check] -> 运行前端 lint (类型检查 + oxlint)..."
-	pnpm --dir $(FRONTEND_DIR) run lint
+	task check:node-lint
 
-# 检测前端未使用的依赖 (knip)
 .PHONY: check-node-knip
 check-node-knip:
-	@echo "[Check] -> 检测前端未使用的依赖 (knip)..."
-	pnpm --dir $(FRONTEND_DIR) run lint:unused
+	task check:node-knip
 
-# 运行前端单元测试
 .PHONY: check-node-vitest
 check-node-vitest:
-	@echo "[Check] -> 运行前端单元测试..."
-	pnpm --dir $(FRONTEND_DIR) exec vitest run
+	task check:node-vitest
 
-# 检查前端项目
 .PHONY: check-node
-check-node: check-node-install check-node-audit check-node-outdated check-node-lint check-node-knip check-node-vitest
+check-node: 
+	task check:node
 
-# 检查/测试项目
 .PHONY: check
-check: check-node check-go 
+check: 
+	task check:all
 
 #####################
 ## 更新 / 拉取 / 推送 相关
@@ -606,9 +495,9 @@ GO_COVER_SCAN = ./...
 GO_COVER_EXCLUDE = /internal/db /internal/datadb
 # -vet=off：i18n.T() 这类函数作 printf 参数会触发 vet 的 non-constant format 报错。
 GO_COVER_TEST_FLAGS = -vet=off
-# 覆盖率专用环境变量（与 LINT_ENV 独立）
+# 覆盖率专用环境变量
 GO_COVER_ENV = CGO_ENABLED=0
-# 覆盖率专用 Go Build Tags（与 LINT_TAGS 独立）
+# 覆盖率专用 Go Build Tags
 GO_COVER_TAGS = purego
 
 # 前端目录与产物（相对仓库根）
@@ -676,7 +565,7 @@ junit-node:
 .PHONY: fetch-scripts
 fetch-scripts:
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh --with fpk
+	sh scripts/ci/fetch-scripts.sh --with fpk,task.check
 
 # 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
 .PHONY: update-fetch-scripts

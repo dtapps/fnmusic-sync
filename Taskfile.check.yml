@@ -9,27 +9,50 @@ env:
   CGO_ENABLED: '0'
 
 vars:
+  # Go 可执行文件路径：统一用绝对路径调用，避免依赖调用方传入的 $0
+  GO_BIN:
+    sh: printf '%s' "$(command -v go)"
+
   # 定义 Lint 过程中需要激活的 Go Build Tags
-  GO_TAGS: purego
+  GO_TAGS_ENV:
+    sh: printf '%s' "${GO_TAGS:-}"
+  GO_TAGS: '{{.GO_TAGS_ENV | default .GO_TAGS | default "purego"}}'
 
   # Go 静态检查扫描范围 -> 空格分隔
-  GO_SCAN: ./...
+  GO_SCAN_ENV:
+    sh: printf '%s' "${GO_SCAN:-}"
+  GO_SCAN: '{{.GO_SCAN_ENV | default .GO_SCAN | default "./..."}}'
+
+  # 当前宿主机平台（GO_PLATFORMS 未设置时的默认值）
+  GO_HOST_PLATFORM:
+    sh: printf '%s/%s' "$("{{.GO_BIN}}" env GOOS)" "$("{{.GO_BIN}}" env GOARCH)"
 
   # Lint 扫描的目标平台，默认当前平台；CI 通过 GO_PLATFORMS=... 覆盖为全平台
-  GO_PLATFORMS:
-    sh: printf '%s' "${GO_PLATFORMS:-$(go env GOOS)/$(go env GOARCH)}"
+  GO_PLATFORMS_ENV:
+    sh: printf '%s' "${GO_PLATFORMS:-}"
+  GO_PLATFORMS: '{{.GO_PLATFORMS_ENV | default .GO_PLATFORMS | default .GO_HOST_PLATFORM}}'
 
   # 逗号分隔 -> 空格分隔，模板展开后由 shell 默认 IFS 按词展开
   GO_PLATFORMS_SP: '{{ join " " (splitList "," .GO_PLATFORMS) }}'
 
   # Go 扫描范围 -> 空格分隔
-  GO_TEST_SCAN: ./...
+  GO_TEST_SCAN_ENV:
+    sh: printf '%s' "${GO_TEST_SCAN:-}"
+  GO_TEST_SCAN: '{{.GO_TEST_SCAN_ENV | default .GO_TEST_SCAN | default "./..."}}'
 
   # 关闭 vet 检查，加快测试与覆盖率统计速度
-  GO_TEST_FLAGS: -vet=off
+  GO_TEST_FLAGS_ENV:
+    sh: printf '%s' "${GO_TEST_FLAGS:-}"
+  GO_TEST_FLAGS: '{{.GO_TEST_FLAGS_ENV | default .GO_TEST_FLAGS | default "-vet=off"}}'
 
-  # 前端项目目录
-  NODE_DIR: cmd/frontend
+  # pnpm 可执行文件路径：统一使用绝对路径调用
+  PNPM_BIN:
+    sh: printf '%s' "$(command -v pnpm)"
+
+  # 前端项目目录（为空时跳过所有前端检查任务）
+  NODE_DIR_ENV:
+    sh: printf '%s' "${NODE_DIR:-}"
+  NODE_DIR: '{{.NODE_DIR_ENV | default .NODE_DIR}}'
 
   # 前端 npm 源（pnpm 通用 rc 选项，需要解析 / 拉取包的命令统一显式指定，避免镜像不一致）
   NODE_REGISTRY: https://registry.npmjs.org
@@ -47,17 +70,17 @@ vars:
 
   # lint / fix / 漏洞检查报错是否忽略：默认 false（严格失败）
   # 传参方式：task check:all IGNORE_TOOL_ERROR=true 或 IGNORE_TOOL_ERROR=true task check:all
-  IGNORE_TOOL_ERROR:
-    sh: printf '%s' "${IGNORE_TOOL_ERROR:-false}"
+  IGNORE_TOOL_ERROR_ENV:
+    sh: printf '%s' "${IGNORE_TOOL_ERROR:-}"
+  IGNORE_TOOL_ERROR: '{{.IGNORE_TOOL_ERROR_ENV | default .IGNORE_TOOL_ERROR | default "false"}}'
 
 tasks:
   # 运行 Go 构建检查（按 GO_PLATFORMS 跨平台编译，不保留产物）
-  # 平台矩阵只能串行执行：deps 不支持 for，for 循环本身也是串行的（Task 的并发只发生在任务之间）。
+  # deps + for 并发执行各平台编译，并发数由调用方 --concurrency 指定（Makefile 默认 GO_BUILD_JOBS ?= 2）。
   go-build:
     desc: 'Go 构建检查（跨平台，不保留产物）'
     silent: true
-    cmds:
-      - 'echo "[Check] -> 运行 Go 构建检查 (平台: {{.GO_PLATFORMS}}, Tags: {{.GO_TAGS}})..."'
+    deps:
       - task: go-build-platform
         for:
           var: GO_PLATFORMS_SP
@@ -65,6 +88,8 @@ tasks:
         vars:
           OS: '{{index (splitList "/" .P) 0}}'
           ARCH: '{{index (splitList "/" .P) 1}}'
+    cmds:
+      - 'echo "[Check] -> 运行 Go 构建检查 (平台: {{.GO_PLATFORMS}}, Tags: {{.GO_TAGS}})..."'
 
   # 编译单个平台（内部任务，由 go-build 逐个平台调用，产物写临时目录后立即清理）
   go-build-platform:
@@ -76,7 +101,7 @@ tasks:
         echo "  -> {{.OS}} 平台 ({{.ARCH}})"
         out=$(mktemp -d)
         trap 'rm -rf "$out"' EXIT
-        GOOS={{.OS}} GOARCH={{.ARCH}} go build -tags={{.GO_TAGS}} -o "$out/" {{.GO_SCAN}}
+        GOOS={{.OS}} GOARCH={{.ARCH}} "{{.GO_BIN}}" build -tags={{.GO_TAGS}} -o "$out/" {{.GO_SCAN}}
 
   # 运行 Go lint 扫描（golangci-lint 先查 go.mod 的 tool 块，再回退 PATH，都没有则自动 go get -tool 安装）
   # go tool 会按 GOOS 编译工具本身，所以先取宿主机二进制路径，再用 GOOS/GOARCH 逐平台分析。
@@ -86,14 +111,14 @@ tasks:
     vars:
       GOLANGCI_BIN:
         sh: |
-          if bin=$(go tool -n golangci-lint 2>/dev/null); then
+          if bin=$("{{.GO_BIN}}" tool -n golangci-lint 2>/dev/null); then
             printf '%s' "$bin"
           elif bin=$(command -v golangci-lint 2>/dev/null); then
             printf '%s' "$bin"
           else
             echo "[Check] 未找到 golangci-lint，自动执行 go get -tool {{.GOLANGCI_TOOL}} ..." >&2
-            go get -tool "{{.GOLANGCI_TOOL}}" >&2 || exit 1
-            go tool -n golangci-lint
+            "{{.GO_BIN}}" get -tool "{{.GOLANGCI_TOOL}}" >&2 || exit 1
+            "{{.GO_BIN}}" tool -n golangci-lint
           fi
     cmds:
       # IGNORE_TOOL_ERROR=true 时给命令追加 || true，容忍 golangci-lint 与当前 Go 版本不兼容的报错
@@ -115,14 +140,14 @@ tasks:
     vars:
       GOLANGCI_BIN:
         sh: |
-          if bin=$(go tool -n golangci-lint 2>/dev/null); then
+          if bin=$("{{.GO_BIN}}" tool -n golangci-lint 2>/dev/null); then
             printf '%s' "$bin"
           elif bin=$(command -v golangci-lint 2>/dev/null); then
             printf '%s' "$bin"
           else
             echo "[Check] 未找到 golangci-lint，自动执行 go get -tool {{.GOLANGCI_TOOL}} ..." >&2
-            go get -tool "{{.GOLANGCI_TOOL}}" >&2 || exit 1
-            go tool -n golangci-lint
+            "{{.GO_BIN}}" get -tool "{{.GOLANGCI_TOOL}}" >&2 || exit 1
+            "{{.GO_BIN}}" tool -n golangci-lint
           fi
     cmds:
       # IGNORE_TOOL_ERROR=true 时给命令追加 || true
@@ -137,7 +162,7 @@ tasks:
     cmds:
       - |
         echo "[Check] -> 运行 Go 单元测试 (Tags: {{.GO_TAGS}})..."
-        go test -tags={{.GO_TAGS}} {{.GO_TEST_FLAGS}} {{.GO_TEST_SCAN}}
+        "{{.GO_BIN}}" test -tags={{.GO_TAGS}} {{.GO_TEST_FLAGS}} {{.GO_TEST_SCAN}}
 
   # 运行 Go 依赖漏洞检查（govulncheck 先查 go.mod 的 tool 块，再回退 PATH，都没有则自动 go get -tool 安装）
   go-vuln:
@@ -146,14 +171,14 @@ tasks:
     vars:
       GOVULNCHECK_BIN:
         sh: |
-          if bin=$(go tool -n govulncheck 2>/dev/null); then
+          if bin=$("{{.GO_BIN}}" tool -n govulncheck 2>/dev/null); then
             printf '%s' "$bin"
           elif bin=$(command -v govulncheck 2>/dev/null); then
             printf '%s' "$bin"
           else
             echo "[Check] 未找到 govulncheck，自动执行 go get -tool {{.GOVULNCHECK_TOOL}} ..." >&2
-            go get -tool "{{.GOVULNCHECK_TOOL}}" >&2 || exit 1
-            go tool -n govulncheck
+            "{{.GO_BIN}}" get -tool "{{.GOVULNCHECK_TOOL}}" >&2 || exit 1
+            "{{.GO_BIN}}" tool -n govulncheck
           fi
     cmds:
       # IGNORE_TOOL_ERROR=true 时给命令追加 || true
@@ -171,21 +196,26 @@ tasks:
       - task: go-test
       - task: go-vuln
 
+  # NODE_DIR 为空时不执行前端任务（status 退出 0 视为已是最新，直接跳过）
   # 同步前端依赖（确保环境一致）
   node-install:
     desc: '同步前端依赖'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - 'echo "[Check] -> 同步前端依赖 (确保环境一致)..."'
-      - 'pnpm --dir {{.NODE_DIR}} install --frozen-lockfile --prefer-offline --registry={{.NODE_REGISTRY}}'
+      - '{{.PNPM_BIN}} --dir {{.NODE_DIR}} install --frozen-lockfile --prefer-offline --registry={{.NODE_REGISTRY}}'
 
   # 检查前端安全漏洞（仅高危阻断）
   node-audit:
     desc: '前端安全漏洞检查（仅高危阻断）'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - 'echo "[Check] -> 检查前端安全漏洞 (仅高危阻断)..."'
-      - 'pnpm --dir {{.NODE_DIR}} audit --production --audit-level high --registry={{.NODE_REGISTRY}}'
+      - '{{.PNPM_BIN}} --dir {{.NODE_DIR}} audit --production --audit-level high --registry={{.NODE_REGISTRY}}'
 
   # 检查前端过时依赖
   # pnpm outdated 只要存在过时依赖就返回 1（连 pnpm 自己这个 devDependency 也算），
@@ -193,38 +223,46 @@ tasks:
   node-outdated:
     desc: '前端过时依赖检查（CI 宽松，本地严格）'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - |
         echo "[Check] -> 检查前端过时依赖..."
         if [ "{{.STRICT_CHECKS}}" = "1" ]; then
-          pnpm --dir {{.NODE_DIR}} outdated --registry={{.NODE_REGISTRY}}
+          {{.PNPM_BIN}} --dir {{.NODE_DIR}} outdated --registry={{.NODE_REGISTRY}}
         else
-          pnpm --dir {{.NODE_DIR}} outdated --registry={{.NODE_REGISTRY}} || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"
+          {{.PNPM_BIN}} --dir {{.NODE_DIR}} outdated --registry={{.NODE_REGISTRY}} || echo "  -> (宽松模式) 存在过时依赖，不阻塞流水线"
         fi
 
   # 检查前端代码格式
   node-lint:
     desc: '前端代码格式检查（prettier --check）'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - 'echo "[Check] -> 检查前端代码格式..."'
-      - 'pnpm --dir {{.NODE_DIR}} run lint'
+      - '{{.PNPM_BIN}} --dir {{.NODE_DIR}} run lint'
 
   # 检测前端未使用的依赖（knip）
   node-knip:
     desc: '前端未使用依赖检测（knip）'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - 'echo "[Check] -> 检测前端未使用的依赖 (knip)..."'
-      - 'pnpm --dir {{.NODE_DIR}} run lint:unused'
+      - '{{.PNPM_BIN}} --dir {{.NODE_DIR}} run lint:unused'
 
   # 运行前端单元测试
   node-vitest:
     desc: '前端单元测试（vitest）'
     silent: true
+    status:
+      - test -z '{{.NODE_DIR}}'
     cmds:
       - 'echo "[Check] -> 运行前端单元测试..."'
-      - 'pnpm --dir {{.NODE_DIR}} exec vitest run'
+      - '{{.PNPM_BIN}} --dir {{.NODE_DIR}} exec vitest run'
 
   # 检查前端项目（顺序执行，失败即停）
   node:

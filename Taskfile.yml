@@ -1,5 +1,8 @@
-# 任务入口：task check:go / task check:node / task check:all
+# 任务入口：task check:all
 version: '3'
+
+# 加载环境变量文件
+dotenv: ['.env.taskfile']
 
 includes:
   check:
