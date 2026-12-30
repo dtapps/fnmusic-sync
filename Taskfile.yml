@@ -1,4 +1,4 @@
-# 任务入口：task check:all
+# 任务入口：task check:all / task cover:all
 version: '3'
 
 # 加载环境变量文件
@@ -7,3 +7,7 @@ dotenv: ['.env.taskfile']
 includes:
   check:
     taskfile: Taskfile.check.yml
+    optional: true
+  cover:
+    taskfile: Taskfile.cover.yml
+    optional: true

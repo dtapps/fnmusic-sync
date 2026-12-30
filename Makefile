@@ -484,78 +484,25 @@ push-force:
 ## 测试覆盖率 相关
 #####################
 
-# ── 清单配置：新增目录 / 生成代码只改这里，下面的命令不散落路径 ──────────────
-# Go 扫描范围：用 ./...（不是 ./internal/...）——cmd/fnmusic-sync 下也有测试文件
-# （goroutine_diag_test.go），只扫 internal/ 会漏掉这部分分母。
-# internal/webui 带 //go:build fpk 标签，默认构建不参与测试，无需额外排除。
-GO_COVER_SCAN = ./...
-# Go 排除目录（包路径前缀，空格分隔）：sqlc 生成代码占约 11% 语句
-# （实测全量 13088 → 排除后 11672），计入会稀释指标。
-# 注意：本项目没有 internal/ent（那是别的项目的结构），照抄 ent 排除项在这里是空转。
-GO_COVER_EXCLUDE = /internal/db /internal/datadb
-# -vet=off：i18n.T() 这类函数作 printf 参数会触发 vet 的 non-constant format 报错。
-GO_COVER_TEST_FLAGS = -vet=off
-# 覆盖率专用环境变量
-GO_COVER_ENV = CGO_ENABLED=0
-# 覆盖率专用 Go Build Tags
-GO_COVER_TAGS = purego
-
-# 前端目录与产物（相对仓库根）
-NODE_DIR = $(FRONTEND_DIR)
-NODE_COVER_DIR = $(NODE_DIR)/coverage
-NODE_COVER_LCOV = $(NODE_COVER_DIR)/lcov.info
-NODE_JUNIT_XML = $(NODE_COVER_DIR)/junit.xml
-# 前端扫描 / 排除清单（glob 相对 vitest root=cmd/frontend，由 cmd/frontend/vitest.config.ts 读取）：
-#   NODE_TEST_SCAN      测试用例
-#   NODE_COVER_SCAN     计入覆盖率的源码
-#   NODE_COVER_EXCLUDE  不计入的源码（测试自身、入口文件、类型声明）
-# 多个 glob 用空格或逗号分隔；留空则回退到配置文件里的默认值。
-NODE_TEST_SCAN = src/test/**/*.test.ts
-NODE_COVER_SCAN = src/**/*.ts
-NODE_COVER_EXCLUDE = src/test/** src/app.ts src/**/*.d.ts
-NODE_VITEST_ENV = VITEST_TEST_INCLUDE="$(NODE_TEST_SCAN)" VITEST_COVER_INCLUDE="$(NODE_COVER_SCAN)" VITEST_COVER_EXCLUDE="$(NODE_COVER_EXCLUDE)"
-
-# -coverpkg 只收「扫描范围内且不在排除列表」的包。用 $$(...) 让 go list 在配方执行时才跑，
-# 避免任何 make 目标都触发一次包扫描；grep 参数由排除列表生成，加目录不用改命令。
-GO_COVER_EXCLUDE_ARGS = $(foreach d,$(GO_COVER_EXCLUDE),-e '$(d)')
-# go list 在命令替换里执行，外层 GO_COVER_ENV / -tags 到不了这里，必须就地再带一次：
-# -coverpkg 的包集合要与 go test 的构建配置一致，否则带 purego 构建约束的包会被静默漏覆盖。
-GO_COVER_PKGS = $$($(GO_COVER_ENV) go list -tags=$(GO_COVER_TAGS) $(GO_COVER_SCAN) | grep -v $(GO_COVER_EXCLUDE_ARGS) | paste -sd, -)
-GO_COVER_ARGS = $(GO_COVER_TEST_FLAGS) -tags=$(GO_COVER_TAGS) -coverpkg=$(GO_COVER_PKGS) -coverprofile=coverage.out $(GO_COVER_SCAN)
-
-# Go 覆盖率（golang 格式）→ coverage.out；CNB 的 testing:coverage 与 Codecov 都读这份
 .PHONY: cover-go
 cover-go:
-	@echo "[Coverage] Go 测试覆盖率 → coverage.out"
-	$(GO_COVER_ENV) go test $(GO_COVER_ARGS)
-	go tool cover -func=coverage.out
+	task cover:go-cover
 
-# Go 覆盖率 + JUnit（Codecov Test Analytics 用），依赖 CI 镜像预装的 gotestsum
 .PHONY: junit-go
 junit-go:
-	@echo "[Coverage] Go 测试 → coverage.out + go-test-report.xml"
-	$(GO_COVER_ENV) gotestsum --junitfile go-test-report.xml -- $(GO_COVER_ARGS)
-	go tool cover -func=coverage.out
+	task cover:go-junit
 
-# Coveralls 的 golang parser 会把包前缀压成 basename，改用 Cobertura 保留完整 filename 路径。
-# gocover-cobertura 由统一 CI 镜像预装；-strict 让「包/模块信息缺失被静默跳过」直接失败。
 .PHONY: cover-go-cobertura
-cover-go-cobertura: cover-go
-	@echo "[Coverage] coverage.out → coverage.xml（Cobertura）"
-	gocover-cobertura -by-files -strict < coverage.out > coverage.xml
+cover-go-cobertura:
+	task cover:go-cobertura
 
-# 前端覆盖率（Vitest v8）→ cmd/frontend/coverage/lcov.info
 .PHONY: cover-node
 cover-node:
-	@echo "[Coverage] 前端覆盖率 → $(NODE_COVER_LCOV)"
-	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --coverage
+	task cover:node-cover
 
-# 前端 JUnit（Codecov Test Analytics 用）；outputFile 用绝对路径避开 vitest root 的相对路径歧义
 .PHONY: junit-node
 junit-node:
-	@echo "[Coverage] 前端 JUnit → $(NODE_JUNIT_XML)"
-	@mkdir -p $(NODE_COVER_DIR)
-	$(NODE_VITEST_ENV) pnpm --dir $(NODE_DIR) exec vitest run --reporter=junit --outputFile=$(CURDIR)/$(NODE_JUNIT_XML)
+	task cover:node-junit
 
 #####################
 ## 同步 相关
@@ -565,7 +512,7 @@ junit-node:
 .PHONY: fetch-scripts
 fetch-scripts:
 	@echo "[Scripts] 同步 CI 模板脚本..."
-	sh scripts/ci/fetch-scripts.sh --with fpk,task.check
+	sh scripts/ci/fetch-scripts.sh --with fpk,task,task.check,task.cover
 
 # 更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
 .PHONY: update-fetch-scripts

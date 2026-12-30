@@ -19,7 +19,7 @@ export default mergeConfig(
       coverage: {
         provider: 'v8',
         // lcov 供 CI 插件（CNB testing:coverage / Coveralls）解析，text 供本地阅读。
-        reporter: ['lcov', 'text'],
+        reporter: ['lcov', 'text', 'json-summary', 'cobertura'],
         reportsDirectory: './coverage',
         // 只度量逻辑代码（.ts）。.svelte 视图组件暂不写测试，计入分母会让指标失去意义，
         // 组件测试（@testing-library/svelte + jsdom）作为第二步再纳入。

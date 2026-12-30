@@ -12,8 +12,10 @@ permissions:
   contents: read # 检出调用方代码与模板仓库自身所需
   packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
   actions: read # 去重 Action 查询历史 run / job 所需
+  code-quality: write # 上传 GitHub Code Quality 报告所需
+  pull-requests: read # 在 push 事件下用 gh 查询关联 PR，供覆盖率上传归属
 
 jobs:
   codecov:
-    uses: dtapps/ci-templates/.github/workflows/codecov-fnpack.yml@v1.6.8
+    uses: dtapps/ci-templates/.github/workflows/codecov-fnpack.yml@v1.6.10
     secrets: inherit

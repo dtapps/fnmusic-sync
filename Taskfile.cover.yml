@@ -1,0 +1,219 @@
+# 测试覆盖率 相关任务（仅 coverage 部分）
+# 运行方式：task -t Taskfile.cover.yml <任务名>
+version: '3'
+
+# 覆盖率统计统一关闭 CGO，保证本地与流水线口径一致
+env:
+  CGO_ENABLED: '0'
+
+vars:
+  # Go 可执行文件路径：统一用绝对路径调用，避免依赖调用方传入的 $0
+  GO_BIN:
+    sh: printf '%s' "$(command -v go)"
+
+  # Go 覆盖率扫描范围（包模式）；像 cmd/ 只是可执行入口的项目可改成 ./internal/...
+  GO_COVER_SCAN_ENV:
+    sh: printf '%s' "${GO_COVER_SCAN:-}"
+  GO_COVER_SCAN: '{{.GO_COVER_SCAN_ENV | default .GO_COVER_SCAN | default "./..."}}'
+
+  # Go 排除包（包路径前缀，空格分隔）：ent / sqlc 这类生成代码计入会把指标压到接近 0
+  GO_COVER_EXCLUDE_ENV:
+    sh: printf '%s' "${GO_COVER_EXCLUDE:-}"
+  GO_COVER_EXCLUDE: '{{.GO_COVER_EXCLUDE_ENV | default .GO_COVER_EXCLUDE | default ""}}'
+
+  # 覆盖率专用 Go Build Tags，需要与 go test 的构建配置保持一致
+  GO_COVER_TAGS_ENV:
+    sh: printf '%s' "${GO_COVER_TAGS:-}"
+  GO_COVER_TAGS: '{{.GO_COVER_TAGS_ENV | default .GO_COVER_TAGS | default "purego"}}'
+
+  # 关闭 vet 检查，加快测试与覆盖率统计速度
+  GO_COVER_TEST_FLAGS_ENV:
+    sh: printf '%s' "${GO_COVER_TEST_FLAGS:-}"
+  GO_COVER_TEST_FLAGS: '{{.GO_COVER_TEST_FLAGS_ENV | default .GO_COVER_TEST_FLAGS | default "-vet=off"}}'
+
+  # 产物清单（相对仓库根）
+  GO_COVER_PROFILE: coverage.out
+  GO_COVER_XML: coverage.xml
+  GO_JUNIT_XML: go-test-report.xml
+
+  # pnpm 可执行文件路径：统一使用绝对路径调用
+  PNPM_BIN:
+    sh: printf '%s' "$(command -v pnpm)"
+
+  # Node 项目目录（为空时跳过所有 Node 覆盖率任务）
+  NODE_DIR_ENV:
+    sh: printf '%s' "${NODE_DIR:-}"
+  NODE_DIR: '{{.NODE_DIR_ENV | default .NODE_DIR}}'
+
+  # Node 产物：lcov.info 给 Codecov / Coveralls，junit.xml 给 Codecov 测试分析
+  NODE_COVER_DIR: '{{.NODE_DIR}}/coverage'
+  NODE_COVER_LCOV: '{{.NODE_COVER_DIR}}/lcov.info'
+  NODE_JUNIT_XML: '{{.NODE_COVER_DIR}}/junit.xml'
+
+  # Node 扫描 / 排除清单（glob 相对 vitest root，由 vitest 配置读取）：
+  #   留空则回退到配置文件里的默认值；多个 glob 用空格分隔
+  NODE_TEST_SCAN_ENV:
+    sh: printf '%s' "${NODE_TEST_SCAN:-}"
+  NODE_TEST_SCAN: '{{.NODE_TEST_SCAN_ENV | default .NODE_TEST_SCAN | default ""}}'
+  NODE_COVER_SCAN_ENV:
+    sh: printf '%s' "${NODE_COVER_SCAN:-}"
+  NODE_COVER_SCAN: '{{.NODE_COVER_SCAN_ENV | default .NODE_COVER_SCAN | default ""}}'
+  NODE_COVER_EXCLUDE_ENV:
+    sh: printf '%s' "${NODE_COVER_EXCLUDE:-}"
+  NODE_COVER_EXCLUDE: '{{.NODE_COVER_EXCLUDE_ENV | default .NODE_COVER_EXCLUDE | default ""}}'
+
+  # 本机既无 go.mod tool 声明、也无 PATH 二进制时，自动安装覆盖率报表工具所用的模块路径
+  GOTESTSUM_TOOL: gotest.tools/gotestsum@latest
+  GCOVER_COBERTURA_TOOL: github.com/boumenot/gocover-cobertura@latest
+
+# -coverpkg 只收「扫描范围内且不在排除列表」的包；排除项为空时不过滤任何包。
+# 放在任务内联执行，避免任何任务都触发一次包扫描。
+tasks:
+  # Go 覆盖率（golang 格式）→ coverage.out；CNB 的 testing:coverage 与 Codecov 都读这份
+  go-cover:
+    desc: 'Go 测试覆盖率 → coverage.out'
+    silent: true
+    status:
+      - test -z '{{.GO_BIN}}'
+    vars:
+      GO_COVER_PKGS:
+        sh: |
+          set -eu
+          pkgs=$("{{.GO_BIN}}" list -tags={{.GO_COVER_TAGS}} {{.GO_COVER_SCAN}})
+          if [ -n "{{.GO_COVER_EXCLUDE}}" ]; then
+            pat=$(printf '%s' "{{.GO_COVER_EXCLUDE}}" | tr -s '[:space:]' '\n' | sed '/^$/d' | paste -sd'|' -)
+            pkgs=$(printf '%s\n' "$pkgs" | grep -Ev "$pat" || true)
+          fi
+          printf '%s' "$pkgs" | paste -sd, -
+    cmds:
+      - 'echo "[Coverage] Go 测试覆盖率 → {{.GO_COVER_PROFILE}} (范围: {{.GO_COVER_SCAN}}, 标签: {{.GO_COVER_TAGS}}, 排除: {{.GO_COVER_EXCLUDE
+        | default "无"}}, 参数: {{.GO_COVER_TEST_FLAGS}})"'
+      - |
+        set -- -tags={{.GO_COVER_TAGS}} {{.GO_COVER_TEST_FLAGS}} -coverprofile={{.GO_COVER_PROFILE}}
+        if [ -n "{{.GO_COVER_PKGS}}" ]; then
+          set -- "$@" -coverpkg="{{.GO_COVER_PKGS}}"
+        fi
+        "{{.GO_BIN}}" test "$@" {{.GO_COVER_SCAN}}
+        "{{.GO_BIN}}" tool cover -func={{.GO_COVER_PROFILE}}
+
+  # Go 覆盖率 + JUnit（Codecov Test Analytics 用），依赖 gotestsum
+  go-junit:
+    desc: 'Go 测试覆盖率 + 单元测试报告 → coverage.out + go-test-report.xml'
+    silent: true
+    status:
+      - test -z '{{.GO_BIN}}'
+    vars:
+      GOTESTSUM_BIN:
+        sh: |
+          if bin=$("{{.GO_BIN}}" tool -n gotestsum 2>/dev/null); then
+            printf '%s' "$bin"
+          elif bin=$(command -v gotestsum 2>/dev/null); then
+            printf '%s' "$bin"
+          else
+            echo "[Coverage] 未找到 gotestsum，自动执行 go get -tool {{.GOTESTSUM_TOOL}} ..." >&2
+            "{{.GO_BIN}}" get -tool "{{.GOTESTSUM_TOOL}}" >&2 || exit 1
+            "{{.GO_BIN}}" tool -n gotestsum
+          fi
+      GO_COVER_PKGS:
+        sh: |
+          set -eu
+          pkgs=$("{{.GO_BIN}}" list -tags={{.GO_COVER_TAGS}} {{.GO_COVER_SCAN}})
+          if [ -n "{{.GO_COVER_EXCLUDE}}" ]; then
+            pat=$(printf '%s' "{{.GO_COVER_EXCLUDE}}" | tr -s '[:space:]' '\n' | sed '/^$/d' | paste -sd'|' -)
+            pkgs=$(printf '%s\n' "$pkgs" | grep -Ev "$pat" || true)
+          fi
+          printf '%s' "$pkgs" | paste -sd, -
+    cmds:
+      - 'echo "[Coverage] Go 测试 + 单元测试报告 → {{.GO_JUNIT_XML}} + {{.GO_COVER_PROFILE}} (范围: {{.GO_COVER_SCAN}}, 标签: {{.GO_COVER_TAGS}},
+        排除: {{.GO_COVER_EXCLUDE | default "无"}}, 参数: {{.GO_COVER_TEST_FLAGS}})"'
+      - |
+        set -- -tags={{.GO_COVER_TAGS}} {{.GO_COVER_TEST_FLAGS}} -coverprofile={{.GO_COVER_PROFILE}}
+        if [ -n "{{.GO_COVER_PKGS}}" ]; then
+          set -- "$@" -coverpkg="{{.GO_COVER_PKGS}}"
+        fi
+        "{{.GOTESTSUM_BIN}}" --junitfile {{.GO_JUNIT_XML}} -- "$@" {{.GO_COVER_SCAN}}
+        "{{.GO_BIN}}" tool cover -func={{.GO_COVER_PROFILE}}
+
+  # Coveralls 的 golang parser 会把包前缀压成 basename，改用 Cobertura 保留完整 filename 路径；
+  # -strict 让「包/模块信息缺失被静默跳过」直接失败。
+  go-cobertura:
+    desc: 'Go 覆盖率 → coverage.xml（Cobertura，Coveralls 用）'
+    silent: true
+    status:
+      - test -z '{{.GO_BIN}}'
+    deps:
+      - go-cover
+    vars:
+      GCOVER_COBERTURA_BIN:
+        sh: |
+          if bin=$("{{.GO_BIN}}" tool -n gocover-cobertura 2>/dev/null); then
+            printf '%s' "$bin"
+          elif bin=$(command -v gocover-cobertura 2>/dev/null); then
+            printf '%s' "$bin"
+          else
+            echo "[Coverage] 未找到 gocover-cobertura，自动执行 go get -tool {{.GCOVER_COBERTURA_TOOL}} ..." >&2
+            "{{.GO_BIN}}" get -tool "{{.GCOVER_COBERTURA_TOOL}}" >&2 || exit 1
+            "{{.GO_BIN}}" tool -n gocover-cobertura
+          fi
+    cmds:
+      - |
+        echo "[Coverage] {{.GO_COVER_PROFILE}} → {{.GO_COVER_XML}}（Cobertura）"
+        GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags={{.GO_COVER_TAGS}}" "{{.GCOVER_COBERTURA_BIN}}" -by-files -strict < {{.GO_COVER_PROFILE}} > {{.GO_COVER_XML}}
+
+  # NODE_DIR 为空时不执行Node 任务（status 退出 0 视为已是最新，直接跳过）
+  # Node 覆盖率（Vitest v8）→ coverage/lcov.info
+  node-cover:
+    desc: 'Node 测试覆盖率 → coverage/lcov.info'
+    silent: true
+    status:
+      - test -z '{{.PNPM_BIN}}' -o -z '{{.NODE_DIR}}'
+    env:
+      VITEST_TEST_INCLUDE: '{{.NODE_TEST_SCAN}}'
+      VITEST_COVER_INCLUDE: '{{.NODE_COVER_SCAN}}'
+      VITEST_COVER_EXCLUDE: '{{.NODE_COVER_EXCLUDE}}'
+    cmds:
+      - 'echo "[Coverage] Node 测试覆盖率 → {{.NODE_COVER_LCOV}} (目录: {{.NODE_DIR}}, 测试: {{.NODE_TEST_SCAN | default "配置默认"}},
+        覆盖: {{.NODE_COVER_SCAN | default "配置默认"}}, 排除: {{.NODE_COVER_EXCLUDE | default "无"}})"'
+      - '"{{.PNPM_BIN}}" --dir "{{.NODE_DIR}}" exec vitest run --coverage'
+
+  # Node JUnit（Codecov Test Analytics 用）；outputFile 用绝对路径避开 vitest root 的相对路径歧义
+  node-junit:
+    desc: 'Node 单元测试报告 → coverage/junit.xml'
+    silent: true
+    status:
+      - test -z '{{.PNPM_BIN}}' -o -z '{{.NODE_DIR}}'
+    env:
+      VITEST_TEST_INCLUDE: '{{.NODE_TEST_SCAN}}'
+      VITEST_COVER_INCLUDE: '{{.NODE_COVER_SCAN}}'
+      VITEST_COVER_EXCLUDE: '{{.NODE_COVER_EXCLUDE}}'
+    cmds:
+      - 'echo "[Coverage] Node 单元测试报告 → {{.NODE_JUNIT_XML}} (目录: {{.NODE_DIR}}, 测试: {{.NODE_TEST_SCAN | default "配置默认"}})"'
+      - 'mkdir -p "{{.NODE_COVER_DIR}}"'
+      - '"{{.PNPM_BIN}}" --dir "{{.NODE_DIR}}" exec vitest run --reporter=junit --outputFile="$(pwd)/{{.NODE_JUNIT_XML}}"'
+
+  # Go 覆盖率全流程（coverage.out → coverage.xml）
+  go:
+    desc: 'Go 覆盖率全流程（coverage.out + coverage.xml）'
+    cmds:
+      - task: go-cobertura
+
+  # Node 覆盖率全流程（lcov.info + junit.xml）
+  node:
+    desc: 'Node 覆盖率全流程（lcov.info + junit.xml）'
+    cmds:
+      - task: node-cover
+      - task: node-junit
+
+  # Codecov Test Analytics 需要的Go + Node JUnit 报告
+  junit:
+    desc: 'Go + Node 单元测试报告（Codecov Test Analytics）'
+    cmds:
+      - task: go-junit
+      - task: node-junit
+
+  # 测试覆盖率
+  all:
+    desc: '测试覆盖率（Go + Node）'
+    cmds:
+      - task: go
+      - task: node
